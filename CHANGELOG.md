@@ -1,5 +1,12 @@
 ## 5.2.2-wip
 
+- Pass single requests and responses through `ServiceMethod.handle` on the
+  server without a `StreamController`, `Stream.fold` or `Future.asStream()` per
+  call, and start calls synchronously when the server has no `Interceptor`s.
+  Repeated calls to `ServiceCall.sendTrailers` are now ignored, a handler or
+  `ServerInterceptor` that throws synchronously now fails the call instead of
+  throwing an uncaught error, and the rest of a request is now consumed after
+  an `Interceptor` rejects the call.
 - Speed up unary calls: on a connected channel, `Client.$createUnaryCall` sends
   the request before it returns, with `END_STREAM` on the request's `DATA`
   frame instead of an extra empty `DATA` frame, and `ResponseFuture` gets the
