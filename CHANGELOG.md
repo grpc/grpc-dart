@@ -1,5 +1,8 @@
 ## 5.2.2-wip
 
+- Decode and decompress incoming messages in a single stream transformation
+  per call, on both client and server, instead of chaining `GrpcHttpDecoder`
+  and `grpcDecompressor`.
 - Avoid copying large (> 16 KiB) uncompressed outgoing messages into a new
   `length + 5` buffer when framing them. The list returned by
   `ClientMethod.requestSerializer` or `ServiceMethod.responseSerializer` must
