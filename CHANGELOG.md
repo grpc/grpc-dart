@@ -1,5 +1,8 @@
 ## 5.2.2-wip
 
+- Avoid allocating and copying a new buffer in `GrpcHttpDecoder` when a complete
+  gRPC message arrives in a single HTTP/2 `DATA` chunk; the message is a view
+  into that chunk (`GrpcData.data.offsetInBytes` may be non-zero).
 - Client connections, and server connections started without
   `http2ServerSettings`, use a 256 KiB stream and a 1 MiB connection receive
   window instead of HTTP/2's default 64 KiB. `package:http2` then acknowledges
