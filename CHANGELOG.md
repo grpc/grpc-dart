@@ -1,5 +1,7 @@
 ## 5.2.2-wip
 
+- Fix `StateError` crashes on abnormally closed HTTP/2 streams and cancelled or
+  completed `ClientCall` response subscriptions.
 - Fix client keepalive pings stopping for good after the transport stayed idle
   longer than the remaining ping delay. The ping timer that fired while idle is
   now dropped, so a new ping is scheduled when the transport goes active again
