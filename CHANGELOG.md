@@ -4,6 +4,12 @@
   longer than the remaining ping delay. The ping timer that fired while idle is
   now dropped, so a new ping is scheduled when the transport goes active again
   ([#840](https://github.com/grpc/grpc-dart/issues/840)).
+- Abandon a client connection that the server reset after a call had started:
+  `SocketTransportConnector.done` now completes when the incoming stream fails
+  or ends (and the socket is destroyed), and `Http2ClientConnection` also
+  abandons the connection when `done` completes with an error. Previously the
+  dead connection stayed in the channel and `ClientChannel.shutdown()` never
+  completed ([#865](https://github.com/grpc/grpc-dart/issues/865)).
 
 ## 5.2.1
 
