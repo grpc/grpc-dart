@@ -1,7 +1,8 @@
 This folder contains self-signed certificates used for testing.
 
 `localhost.crt` and `certstore.p12` are generated from `localhost.key` using
-the following commands:
+the following commands (requires OpenSSL 3.2+; macOS's default LibreSSL does
+not support `-not_before`, `-not_after`, or `-legacy`):
 
 ```sh
 openssl req -x509 \
