@@ -147,7 +147,7 @@ void main() {
     });
   });
   test('transportGoesIdle', () {
-    FakeAsync().run((async) async {
+    FakeAsync().run((async) {
       // Transport becomes active. We should schedule keepalive pings.
       keepAliveManager.onTransportActive();
       expect(keepAliveManager.state, isA<PingScheduled>());
@@ -166,6 +166,55 @@ void main() {
       expect(keepAliveManager.state, isA<PingScheduled>());
       // Ping is now sent.
       async.elapse(pingIntervalLeeway);
+      verify(pinger.ping()).called(1);
+      expect(keepAliveManager.state, isA<ShutdownScheduled>());
+    });
+  });
+  test('transportGoesIdleLongerThanRemainingPingDelay', () {
+    FakeAsync().run((async) {
+      // Create the manager inside the fake zone so that the time since the
+      // last frame is measured with the fake clock.
+      initKeepAliveManager();
+      // Transport becomes active. We should schedule keepalive pings.
+      keepAliveManager.onTransportActive();
+      async.elapse(shortTime);
+
+      // Transport becomes idle and stays idle past the scheduled ping time.
+      keepAliveManager.onTransportIdle();
+      async.elapse(pingIntervalLeeway * 3);
+      verifyNever(pinger.ping());
+      expect(keepAliveManager.state, isA<Idle>());
+
+      // When transport goes back to active, the overdue ping is sent.
+      keepAliveManager.onTransportActive();
+      async.elapse(epsilon);
+      verify(pinger.ping()).called(1);
+      expect(keepAliveManager.state, isA<ShutdownScheduled>());
+
+      // Ping succeeds. Pings keep being sent.
+      keepAliveManager.onFrameReceived();
+      async.elapse(pingIntervalLeeway);
+      verify(pinger.ping()).called(1);
+    });
+  });
+  test('transportGoesIdleFromPingDelayedLongerThanPingInterval', () {
+    FakeAsync().run((async) {
+      // Create the manager inside the fake zone so that the time since the
+      // last frame is measured with the fake clock.
+      initKeepAliveManager();
+      keepAliveManager.onTransportActive();
+      // Data is received, and we go to ping delayed.
+      keepAliveManager.onFrameReceived();
+      expect(keepAliveManager.state, isA<PingDelayed>());
+
+      // Transport becomes idle and stays idle past the scheduled ping time.
+      keepAliveManager.onTransportIdle();
+      async.elapse(pingIntervalLeeway * 3);
+      verifyNever(pinger.ping());
+
+      // When transport goes back to active, the overdue ping is sent.
+      keepAliveManager.onTransportActive();
+      async.elapse(epsilon);
       verify(pinger.ping()).called(1);
       expect(keepAliveManager.state, isA<ShutdownScheduled>());
     });

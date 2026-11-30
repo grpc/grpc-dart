@@ -3,6 +3,10 @@
 - Fix `HttpBasedAuthenticator.obtainAccessCredentials` getting permanently stuck
   after a failed credential fetch by clearing the in-flight future and closing
   the temporary `http.Client` on error.
+- Fix client keepalive pings stopping for good after the transport stayed idle
+  longer than the remaining ping delay. The ping timer that fired while idle is
+  now dropped, so a new ping is scheduled when the transport goes active again
+  ([#840](https://github.com/grpc/grpc-dart/issues/840)).
 
 ## 5.2.0
 
