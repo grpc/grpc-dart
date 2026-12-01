@@ -1,8 +1,9 @@
-## 5.2.1-wip
+## 5.2.1
 
 - Fix `HttpBasedAuthenticator.obtainAccessCredentials` getting permanently stuck
   after a failed credential fetch by clearing the in-flight future and closing
   the temporary `http.Client` on error.
+- Allow `package:http2` `3.x` (`>=2.3.1 <4.0.0`).
 
 ## 5.2.0
 
