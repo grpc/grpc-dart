@@ -1,5 +1,5 @@
 name: grpc
-version: 5.2.1-wip
+version: 5.2.2-wip
 description: Dart implementation of gRPC, a high performance, open-source universal RPC framework.
 repository: https://github.com/grpc/grpc-dart
 
@@ -26,7 +26,7 @@ dependencies:
   googleapis_auth: ^2.0.0
   meta: ^1.16.0
   http: ^1.4.0
-  http2: ^2.3.1
+  http2: ^3.2.0
   protobuf: ^6.0.0
   clock: ^1.1.2
   web: ^1.1.1
