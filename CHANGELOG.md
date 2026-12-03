@@ -1,5 +1,9 @@
 ## 5.2.2-wip
 
+- Fix server keep-alive enforcement terminating a healthy connection with
+  `ENHANCE_YOUR_CALM` when a `PING` arrived in the same read as request data,
+  and stop buffering an event per received message for the lifetime of a
+  connection when `ServerKeepAliveOptions.maxBadPings` is disabled.
 - Wait for the server's initial HTTP/2 `SETTINGS` frame instead of a hardcoded
   20 ms sleep when establishing client connections. The connection attempt fails
   with `UNAVAILABLE` if the server closes the connection first, or if no
