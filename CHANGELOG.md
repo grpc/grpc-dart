@@ -1,3 +1,10 @@
+## 5.2.2-wip
+
+- Fix client keepalive pings stopping for good after the transport stayed idle
+  longer than the remaining ping delay. The ping timer that fired while idle is
+  now dropped, so a new ping is scheduled when the transport goes active again
+  ([#840](https://github.com/grpc/grpc-dart/issues/840)).
+
 ## 5.2.1
 
 - Fix `HttpBasedAuthenticator.obtainAccessCredentials` getting permanently stuck
