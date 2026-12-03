@@ -1,5 +1,10 @@
 ## 5.2.2-wip
 
+- Fix uncaught `StateError: Bad state: Cannot add event after closing` in
+  `ServerHandler._onDataActive` / `_onDataIdle` when queued HTTP/2 frames are
+  dispatched after `ConnectionServer.serveConnection` closes the per-connection
+  `onDataReceived` controller or after a call's request stream closes
+  ([#836](https://github.com/grpc/grpc-dart/issues/836)).
 - Fix client keepalive pings stopping for good after the transport stayed idle
   longer than the remaining ping delay. The ping timer that fired while idle is
   now dropped, so a new ping is scheduled when the transport goes active again
