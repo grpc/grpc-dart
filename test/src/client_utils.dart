@@ -321,7 +321,11 @@ abstract class _Harness {
     final clientSubscription = fromClient.stream.listen(
       expectAsync1(handleServerMessage, count: serverHandlers.length),
       onError: expectAsync1((dynamic _) {}, count: 0),
-      onDone: expectAsync0(doneHandler ?? () {}, count: expectDone ? 1 : 0),
+      onDone: expectAsync0(
+        doneHandler ?? () {},
+        count: expectDone ? 1 : 0,
+        max: 1,
+      ),
     );
 
     final result = await clientCall;
