@@ -1,5 +1,10 @@
 ## 5.2.2-wip
 
+- Wait for the server's initial HTTP/2 `SETTINGS` frame instead of a hardcoded
+  20 ms sleep when establishing client connections. The connection attempt fails
+  with `UNAVAILABLE` if the server closes the connection first, or if no
+  `SETTINGS` arrive within `ChannelOptions.connectTimeout` (20 s if unset). A
+  connection reset by the server is now also detected immediately.
 - Fix client keepalive pings stopping for good after the transport stayed idle
   longer than the remaining ping delay. The ping timer that fired while idle is
   now dropped, so a new ping is scheduled when the transport goes active again
