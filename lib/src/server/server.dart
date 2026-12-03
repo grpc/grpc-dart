@@ -129,6 +129,7 @@ class ConnectionServer {
     // TODO(jakobr): Set active state handlers, close connection after idle
     // timeout.
     final onDataReceivedController = StreamController<void>();
+    final onDataReceivedSink = _GuardedSink(onDataReceivedController);
     ServerKeepAlive(
       options: _keepAliveOptions,
       tooManyBadPings: () async =>
@@ -142,7 +143,7 @@ class ConnectionServer {
           stream: stream,
           clientCertificate: clientCertificate,
           remoteAddress: remoteAddress,
-          onDataReceived: onDataReceivedController.sink,
+          onDataReceived: onDataReceivedSink,
         );
         handler.onCanceled.then((_) => handlers[connection]?.remove(handler));
         handlers[connection]!.add(handler);
@@ -162,6 +163,7 @@ class ConnectionServer {
         }
         _connections.remove(connection);
         handlers.remove(connection);
+        onDataReceivedSink.close();
         await onDataReceivedController.close();
       },
     );
@@ -284,7 +286,12 @@ class Server extends ConnectionServer {
       (socket) {
         // Don't wait for io buffers to fill up before sending requests.
         if (socket.address.type != InternetAddressType.unix) {
-          socket.setOption(SocketOption.tcpNoDelay, true);
+          try {
+            socket.setOption(SocketOption.tcpNoDelay, true);
+          } on SocketException {
+            // The peer may have closed or reset the socket before accept
+            // completed; let the transport close it cleanly.
+          }
         }
 
         X509Certificate? clientCertificate;
@@ -361,6 +368,28 @@ extension on Socket {
       return remoteAddress;
     } on Exception catch (_) {
       return null;
+    }
+  }
+}
+
+/// Wraps a [StreamController] as a [Sink] that silently drops events added
+/// after the controller has been closed.
+class _GuardedSink<T> implements Sink<T> {
+  final StreamController<T> _controller;
+
+  _GuardedSink(this._controller);
+
+  @override
+  void add(T data) {
+    if (!_controller.isClosed) {
+      _controller.add(data);
+    }
+  }
+
+  @override
+  void close() {
+    if (!_controller.isClosed) {
+      _controller.close();
     }
   }
 }

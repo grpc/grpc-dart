@@ -276,21 +276,26 @@ class ServerHandler extends ServiceCall {
   // -- Active state, incoming data --
 
   void _onDataActive(GrpcMessage message) {
+    if (_requests!.isClosed) return;
     if (message is! GrpcData) {
       final error = GrpcError.unimplemented('Expected request');
       _sendError(error);
-      _requests!
-        ..addError(error)
-        ..close();
+      if (!_requests!.isClosed) {
+        _requests!
+          ..addError(error)
+          ..close();
+      }
       return;
     }
 
     if (_hasReceivedRequest && !_descriptor.streamingRequest) {
       final error = GrpcError.unimplemented('Too many requests');
       _sendError(error);
-      _requests!
-        ..addError(error)
-        ..close();
+      if (!_requests!.isClosed) {
+        _requests!
+          ..addError(error)
+          ..close();
+      }
       return;
     }
 
@@ -304,12 +309,16 @@ class ServerHandler extends ServiceCall {
         'Error deserializing request: $error',
       );
       _sendError(grpcError, trace);
-      _requests!
-        ..addError(grpcError, trace)
-        ..close();
+      if (!_requests!.isClosed) {
+        _requests!
+          ..addError(grpcError, trace)
+          ..close();
+      }
       return;
     }
-    _requests!.add(request);
+    if (!_requests!.isClosed) {
+      _requests!.add(request);
+    }
     _hasReceivedRequest = true;
   }
 
@@ -446,7 +455,9 @@ class ServerHandler extends ServiceCall {
     if (!(_hasReceivedRequest || _descriptor.streamingRequest)) {
       final error = GrpcError.unimplemented('No request received');
       _sendError(error);
-      _requests!.addError(error);
+      if (!_requests!.isClosed) {
+        _requests!.addError(error);
+      }
     }
     _onDone();
   }

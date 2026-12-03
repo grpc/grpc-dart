@@ -21,9 +21,12 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:grpc/grpc.dart' as grpc;
+import 'package:grpc/src/shared/message.dart';
+import 'package:http2/transport.dart';
 import 'package:test/test.dart';
 
 import 'common.dart';
+import 'src/server_utils.dart' as server_utils;
 
 class TestClient extends grpc.Client {
   static final _$infiniteStream = grpc.ClientMethod<int, int>(
@@ -152,4 +155,204 @@ Future<void> main() async {
       );
     },
   );
+
+  test(
+    'queued DATA and HEADERS after connection incomingStreams closes do not throw (#836)',
+    () async {
+      final errors = <Object>[];
+      await runZonedGuarded(
+        () async {
+          final service = server_utils.TestService()
+            ..bidirectionalHandler = (call, requests) async* {
+              await for (final req in requests) {
+                yield req;
+              }
+            };
+          final server = grpc.ConnectionServer([service]);
+          final incomingStreamsController =
+              StreamController<ServerTransportStream>();
+          final connection = _FakeServerTransportConnection(
+            incomingStreamsController.stream,
+          );
+          unawaited(server.serveConnection(connection: connection));
+
+          // Active bidirectional stream: send HEADERS so it transitions to
+          // _onDataActive.
+          final activeToServer = StreamController<StreamMessage>();
+          final activeFromServer = StreamController<StreamMessage>()
+            ..stream.listen((_) {});
+          incomingStreamsController.add(
+            server_utils.TestServerStream(
+              activeToServer.stream,
+              activeFromServer.sink,
+            ),
+          );
+          activeToServer.add(
+            HeadersStreamMessage([
+              Header.ascii(':method', 'POST'),
+              Header.ascii(':scheme', 'http'),
+              Header.ascii(':path', '/Test/Bidirectional'),
+              Header.ascii(':authority', 'test'),
+              Header.ascii('content-type', 'application/grpc'),
+            ]),
+          );
+
+          // Second stream opened just before the connection drops, still in
+          // _onDataIdle.
+          final idleToServer = StreamController<StreamMessage>();
+          final idleFromServer = StreamController<StreamMessage>()
+            ..stream.listen((_) {});
+          incomingStreamsController.add(
+            server_utils.TestServerStream(
+              idleToServer.stream,
+              idleFromServer.sink,
+            ),
+          );
+
+          // Let the active stream enter _onDataActive, then close
+          // incomingStreams so serveConnection's onDone closes
+          // onDataReceivedController.
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          await incomingStreamsController.close();
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+
+          // Now deliver buffered DATA and HEADERS frames as happens after a
+          // stall when http2 force-dispatches queued frames before teardown.
+          activeToServer.add(DataStreamMessage(frame([0, 0, 0, 1])));
+          idleToServer.add(
+            HeadersStreamMessage([
+              Header.ascii(':method', 'POST'),
+              Header.ascii(':scheme', 'http'),
+              Header.ascii(':path', '/Test/Bidirectional'),
+              Header.ascii(':authority', 'test'),
+              Header.ascii('content-type', 'application/grpc'),
+            ]),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+
+          await activeToServer.close();
+          await activeFromServer.close();
+          await idleToServer.close();
+          await idleFromServer.done;
+          await idleFromServer.close();
+        },
+        (error, stack) {
+          errors.add(error);
+        },
+      );
+      expect(errors, isEmpty);
+    },
+  );
+
+  test(
+    'burst of HTTP/2 DATA frames followed by abrupt EOF does not throw (#836)',
+    () async {
+      final errors = <Object>[];
+      await runZonedGuarded(
+        () async {
+          final service = server_utils.TestService()
+            ..bidirectionalHandler = (call, requests) async* {
+              await for (final req in requests) {
+                yield req;
+              }
+            };
+          final server = grpc.ConnectionServer([service]);
+
+          final clientToServer = StreamController<List<int>>();
+          final serverToClient = StreamController<List<int>>();
+
+          final clientConnection = ClientTransportConnection.viaStreams(
+            serverToClient.stream,
+            clientToServer.sink,
+          );
+
+          // Buffer all client bytes first, simulating frames that pile up in
+          // the kernel receive buffer while the server event loop is stalled.
+          final bufferedChunks = <List<int>>[];
+          final stream = clientConnection.makeRequest([
+            Header.ascii(':method', 'POST'),
+            Header.ascii(':scheme', 'http'),
+            Header.ascii(':path', '/Test/Bidirectional'),
+            Header.ascii(':authority', 'test'),
+            Header.ascii('content-type', 'application/grpc'),
+          ]);
+          stream.incomingMessages.listen((_) {}, onError: (_) {});
+
+          // Start the server connection, let initial handshake and stream
+          // setup complete.
+          final serverIncoming = StreamController<List<int>>();
+          final serverConnection = ServerTransportConnection.viaStreams(
+            serverIncoming.stream,
+            serverToClient.sink,
+          );
+          unawaited(server.serveConnection(connection: serverConnection));
+
+          var buffering = false;
+          clientToServer.stream.listen((chunk) {
+            if (buffering) {
+              bufferedChunks.add(chunk);
+            } else {
+              serverIncoming.add(chunk);
+            }
+          });
+
+          // Send one message so the server stream enters _onDataActive.
+          stream.sendData(frame([0, 0, 0, 1]));
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+
+          // Simulate an event-loop stall: pause forwarding client bytes while
+          // the client queues several DATA frames and then disconnects.
+          buffering = true;
+          for (var i = 0; i < 5; i++) {
+            stream.sendData(frame([0, 0, 0, i + 2]));
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+
+          // Deliver the entire burst plus abrupt TCP EOF in one turn.
+          for (final chunk in bufferedChunks) {
+            serverIncoming.add(chunk);
+          }
+          await serverIncoming.close();
+
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          await clientConnection.terminate();
+          await clientToServer.close();
+          await serverToClient.close();
+        },
+        (error, stack) {
+          errors.add(error);
+        },
+      );
+      expect(errors, isEmpty);
+    },
+  );
+}
+
+class _FakeServerTransportConnection implements ServerTransportConnection {
+  @override
+  final Stream<ServerTransportStream> incomingStreams;
+
+  _FakeServerTransportConnection(this.incomingStreams);
+
+  @override
+  Stream<int> get onPingReceived => const Stream<int>.empty();
+
+  @override
+  Stream<void> get onFrameReceived => const Stream<void>.empty();
+
+  @override
+  Future<void> get onInitialPeerSettingsReceived => Future<void>.value();
+
+  @override
+  set onActiveStateChanged(ActiveStateHandler callback) {}
+
+  @override
+  Future<void> ping() => Future<void>.value();
+
+  @override
+  Future<void> finish() => Future<void>.value();
+
+  @override
+  Future<void> terminate([int? errorCode, String? message]) =>
+      Future<void>.value();
 }
