@@ -56,6 +56,7 @@ class ServerHandler extends ServiceCall {
   late Stream _responses;
   StreamSubscription? _responseSubscription;
   bool _headersSent = false;
+  bool _trailersSent = false;
 
   Map<String, String>? _customHeaders = {};
   Map<String, String>? _customTrailers = {};
@@ -351,9 +352,8 @@ class ServerHandler extends ServiceCall {
   void sendHeaders() {
     if (_headersSent) throw GrpcError.internal('Headers already sent');
 
-    _customHeaders!
-      ..remove(':status')
-      ..remove('content-type');
+    final customHeaders = _customHeaders;
+    _customHeaders = null;
 
     // TODO(jakobr): Should come from package:http2?
     final outgoingHeadersMap = <String, String>{
@@ -363,8 +363,12 @@ class ServerHandler extends ServiceCall {
         'grpc-encoding': _callEncodingCodec!.encodingName,
     };
 
-    outgoingHeadersMap.addAll(_customHeaders!);
-    _customHeaders = null;
+    if (customHeaders != null) {
+      customHeaders
+        ..remove(':status')
+        ..remove('content-type');
+      outgoingHeadersMap.addAll(customHeaders);
+    }
 
     final outgoingHeaders = <Header>[];
     outgoingHeadersMap.forEach(
@@ -381,6 +385,7 @@ class ServerHandler extends ServiceCall {
     String? message,
     Map<String, String>? errorTrailers,
   }) {
+    if (_trailersSent) return;
     _timeoutTimer?.cancel();
 
     final outgoingTrailersMap = <String, String>{};
@@ -389,18 +394,23 @@ class ServerHandler extends ServiceCall {
       outgoingTrailersMap[':status'] = '200';
       outgoingTrailersMap['content-type'] = 'application/grpc';
 
-      _customHeaders!
+      final customHeaders = _customHeaders;
+      _customHeaders = null;
+      if (customHeaders != null) {
+        customHeaders
+          ..remove(':status')
+          ..remove('content-type');
+        outgoingTrailersMap.addAll(customHeaders);
+      }
+    }
+    final customTrailers = _customTrailers;
+    _customTrailers = null;
+    if (customTrailers != null) {
+      customTrailers
         ..remove(':status')
         ..remove('content-type');
-      outgoingTrailersMap.addAll(_customHeaders!);
-      _customHeaders = null;
-      _headersSent = true;
+      outgoingTrailersMap.addAll(customTrailers);
     }
-    _customTrailers!
-      ..remove(':status')
-      ..remove('content-type');
-    outgoingTrailersMap.addAll(_customTrailers!);
-    _customTrailers = null;
     outgoingTrailersMap['grpc-status'] = status.toString();
     if (message != null) {
       outgoingTrailersMap['grpc-message'] = Uri.encodeFull(
@@ -416,7 +426,14 @@ class ServerHandler extends ServiceCall {
       (key, value) =>
           outgoingTrailers.add(Header(ascii.encode(key), utf8.encode(value))),
     );
-    _stream.sendHeaders(outgoingTrailers, endStream: true);
+    _headersSent = true;
+    _trailersSent = true;
+    try {
+      _stream.sendHeaders(outgoingTrailers, endStream: true);
+    } on StateError {
+      // The outgoing transport stream is already closed (e.g. client
+      // disconnected or reset the stream), so trailers cannot be sent.
+    }
     // We're done!
     _cancelResponseSubscription();
     _sinkIncoming();

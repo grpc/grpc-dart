@@ -18,6 +18,7 @@ library;
 import 'dart:async';
 
 import 'package:grpc/grpc.dart';
+import 'package:grpc/src/shared/message.dart';
 import 'package:http2/transport.dart';
 import 'package:test/test.dart';
 
@@ -247,7 +248,9 @@ void main() {
 
   test('Header can only be sent once', () async {
     Future<int> methodHandler(ServiceCall call, Future<int> request) async {
+      expect(call.headers, isNotNull);
       call.sendHeaders();
+      expect(call.headers, isNull);
       call.sendHeaders();
       return await request;
     }
@@ -257,6 +260,153 @@ void main() {
       ..expectTrailingErrorResponse(StatusCode.internal, 'Headers already sent')
       ..sendRequestHeader('/Test/Unary');
     await harness.fromServer.done;
+  });
+
+  test(
+    'Server handles invalid custom header key without null check error (#736)',
+    () async {
+      Future<int> methodHandler(ServiceCall call, Future<int> request) async {
+        call.headers!['invalid-\u00e9'] = 'value';
+        return await request;
+      }
+
+      harness
+        ..service.unaryHandler = methodHandler
+        ..expectErrorResponse(
+          StatusCode.internal,
+          'Error sending response: Invalid argument (string): '
+          'Contains invalid characters.: %22invalid-%C3%A9%22',
+        )
+        ..sendRequestHeader('/Test/Unary')
+        ..sendData(dummyValue)
+        ..toServer.close();
+      await harness.fromServer.done;
+    },
+  );
+
+  test(
+    'Server handles response after outgoing stream is already closed (#736)',
+    () async {
+      final toServer = StreamController<StreamMessage>();
+      final fromServer = StreamController<StreamMessage>();
+      final reportedErrors = <GrpcError>[];
+
+      Future<int> methodHandler(ServiceCall call, Future<int> request) async {
+        await request;
+        // Close the outgoing stream without awaiting done so _onResponse races
+        // ahead of outgoingMessages.done -> cancel(), matching a disconnect
+        // during response dispatch.
+        unawaited(fromServer.close());
+        return dummyValue;
+      }
+
+      final errors = <Object>[];
+      await runZonedGuarded(
+        () async {
+          final service = TestService()..unaryHandler = methodHandler;
+          final server = Server.create(
+            services: [service],
+            errorHandler: (error, _) => reportedErrors.add(error),
+          );
+          final stream = TestServerStream(toServer.stream, fromServer.sink);
+          server.serveStream_(stream: stream);
+          fromServer.stream.listen((_) {});
+
+          toServer.add(
+            HeadersStreamMessage([
+              Header.ascii(':method', 'POST'),
+              Header.ascii(':scheme', 'http'),
+              Header.ascii(':path', '/Test/Unary'),
+              Header.ascii(':authority', 'test'),
+              Header.ascii('content-type', 'application/grpc'),
+            ]),
+          );
+          toServer.add(DataStreamMessage(frame([0, 0, 0, dummyValue])));
+          await toServer.close();
+          await fromServer.done;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        },
+        (error, stack) {
+          errors.add(error);
+        },
+      );
+      expect(reportedErrors, isNotEmpty);
+      expect(reportedErrors.first.code, StatusCode.internal);
+      expect(errors, isEmpty);
+    },
+  );
+
+  test(
+    'Server handles streaming response after outgoing stream closes post-headers',
+    () async {
+      final toServer = StreamController<StreamMessage>();
+      final fromServer = StreamController<StreamMessage>();
+      final firstSent = Completer<void>();
+
+      Stream<int> methodHandler(ServiceCall call, Future<int> request) async* {
+        await request;
+        yield 1;
+        await firstSent.future;
+        expect(call.headers, isNull);
+        unawaited(fromServer.close());
+        yield 2;
+      }
+
+      final errors = <Object>[];
+      await runZonedGuarded(
+        () async {
+          final service = TestService()..serverStreamingHandler = methodHandler;
+          final server = Server.create(services: [service]);
+          final stream = TestServerStream(toServer.stream, fromServer.sink);
+          server.serveStream_(stream: stream);
+          fromServer.stream.listen((message) {
+            if (message is DataStreamMessage && !firstSent.isCompleted) {
+              firstSent.complete();
+            }
+          });
+
+          toServer.add(
+            HeadersStreamMessage([
+              Header.ascii(':method', 'POST'),
+              Header.ascii(':scheme', 'http'),
+              Header.ascii(':path', '/Test/ServerStreaming'),
+              Header.ascii(':authority', 'test'),
+              Header.ascii('content-type', 'application/grpc'),
+            ]),
+          );
+          toServer.add(DataStreamMessage(frame([0, 0, 0, dummyValue])));
+          await toServer.close();
+          await fromServer.done;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        },
+        (error, stack) {
+          errors.add(error);
+        },
+      );
+      expect(errors, isEmpty);
+    },
+  );
+
+  test('sendTrailers is idempotent when called multiple times', () async {
+    var secondCallSucceeded = false;
+    Future<int> methodHandler(ServiceCall call, Future<int> request) async {
+      await request;
+      call.sendTrailers(status: StatusCode.permissionDenied, message: 'denied');
+      expect(call.headers, isNull);
+      expect(call.trailers, isNull);
+      call.sendTrailers(status: StatusCode.internal, message: 'ignored');
+      secondCallSucceeded = true;
+      return dummyValue;
+    }
+
+    harness
+      ..service.unaryHandler = methodHandler
+      ..expectErrorResponse(StatusCode.permissionDenied, 'denied')
+      ..sendRequestHeader('/Test/Unary')
+      ..sendData(dummyValue)
+      ..toServer.close();
+    await harness.fromServer.done;
+    expect(secondCallSucceeded, isTrue);
   });
 
   test('Server receives cancel', () async {
