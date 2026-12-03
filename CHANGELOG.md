@@ -4,6 +4,13 @@
   longer than the remaining ping delay. The ping timer that fired while idle is
   now dropped, so a new ping is scheduled when the transport goes active again
   ([#840](https://github.com/grpc/grpc-dart/issues/840)).
+- Fix server crashing with `Bad state: Cannot add event after closing` when a
+  call is canceled while a response, trailers or an error are being sent, or
+  while an async interceptor is running. Writes to an already closed stream
+  are now treated as a cancellation, and the request stream is still closed
+  when a canceled call finishes
+  ([#67](https://github.com/grpc/grpc-dart/issues/67),
+  [#558](https://github.com/grpc/grpc-dart/issues/558)).
 
 ## 5.2.1
 
