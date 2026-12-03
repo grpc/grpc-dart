@@ -204,6 +204,7 @@ class ClientCall<Q, R> implements Response {
   StreamSubscription<GrpcMessage>? _responseSubscription;
 
   bool isCancelled = false;
+  Future<void>? _terminateFuture;
   Timer? _timeoutTimer;
 
   final TimelineTask? _requestTimeline;
@@ -239,7 +240,7 @@ class ClientCall<Q, R> implements Response {
     final error = e is GrpcError
         ? e
         : GrpcError.unavailable('Error making call: $e');
-    _finishRequestTimeline(error);
+    _finishTimelines(error);
     _completeMetadataIfNeeded();
     _responses.addErrorIfNotClosed(error);
     _safeTerminate();
@@ -341,9 +342,14 @@ class ClientCall<Q, R> implements Response {
     );
   }
 
+  void _finishTimelines([GrpcError? error]) {
+    _finishRequestTimeline(error);
+    _finishResponseTimeline(error);
+  }
+
   void _onTimedOut() {
     final error = GrpcError.deadlineExceeded('Deadline exceeded');
-    _finishRequestTimeline(error);
+    _finishTimelines(error);
     _completeMetadataIfNeeded();
     _responses.addErrorIfNotClosed(error);
     _safeTerminate();
@@ -376,7 +382,7 @@ class ClientCall<Q, R> implements Response {
 
   /// Emit an error response to the user, and tear down this call.
   void _responseError(GrpcError error, [StackTrace? stackTrace]) {
-    _finishResponseTimeline(error);
+    _finishTimelines(error);
     _completeMetadataIfNeeded();
     _responses.addErrorIfNotClosed(error);
     _timeoutTimer?.cancel();
@@ -485,7 +491,7 @@ class ClientCall<Q, R> implements Response {
       _checkForErrorStatus(_headerMetadata);
       if (_responses.isClosed) return;
     }
-    _finishResponseTimeline();
+    _finishTimelines();
     _timeoutTimer?.cancel();
     _requestSubscription?.cancel();
     _stream?.outgoingMessages.close();
@@ -502,7 +508,7 @@ class ClientCall<Q, R> implements Response {
       error = GrpcError.unknown(error.toString());
     }
 
-    _finishRequestTimeline(error);
+    _finishTimelines(error);
     _completeMetadataIfNeeded();
     _responses.addErrorIfNotClosed(error);
     _timeoutTimer?.cancel();
@@ -523,17 +529,17 @@ class ClientCall<Q, R> implements Response {
 
   @override
   Future<void> cancel() {
-    if (!_responses.isClosed) {
-      final error = GrpcError.cancelled('Cancelled by client.');
-      _completeMetadataIfNeeded();
-      _responses.addErrorIfNotClosed(error);
-      _finishRequestTimeline(error);
-    }
+    if (_responses.isClosed) return _terminateFuture ?? Future.value();
+    final error = GrpcError.cancelled('Cancelled by client.');
+    _completeMetadataIfNeeded();
+    _responses.addError(error);
+    _finishTimelines(error);
     return _terminate();
   }
 
   Future<void> _onResponseCancel() {
-    _finishRequestTimeline(GrpcError.cancelled('Cancelled by client.'));
+    if (_responses.isClosed) return _terminateFuture ?? Future.value();
+    _finishTimelines(GrpcError.cancelled('Cancelled by client.'));
     return _terminate();
   }
 
@@ -546,7 +552,9 @@ class ClientCall<Q, R> implements Response {
     }
   }
 
-  Future<void> _terminate() async {
+  Future<void> _terminate() => _terminateFuture ??= _terminateInternal();
+
+  Future<void> _terminateInternal() async {
     isCancelled = true;
     _timeoutTimer?.cancel();
     _completeMetadataIfNeeded();
@@ -555,10 +563,12 @@ class ClientCall<Q, R> implements Response {
     // reading from responses as well, so we might end up deadlocked.
     _responses.onCancel = null;
     _responses.close();
-    _stream?.terminate();
-    final futures = <Future>[];
+    final futures = <Future<void>>[];
     if (_requestSubscription != null) {
       futures.add(_requestSubscription!.cancel());
+    }
+    if (_stream != null) {
+      futures.add(_stream!.terminate());
     }
     if (_responseSubscription != null) {
       futures.add(_responseSubscription!.cancel());

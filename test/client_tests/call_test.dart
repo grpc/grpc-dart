@@ -264,6 +264,11 @@ void main() {
       expect(harness.fromClient.isClosed, isTrue);
       expect(call.isCancelled, isFalse);
       verifyNever(harness.stream.terminate());
+
+      await call.cancel();
+      await pumpEventQueue();
+      expect(call.isCancelled, isFalse);
+      verifyNever(harness.stream.terminate());
       await requests.close();
     },
   );
@@ -296,6 +301,11 @@ void main() {
       expect(await call.headers, isNotEmpty);
       expect(await call.trailers, isEmpty);
       expect(call.isCancelled, isFalse);
+
+      await call.cancel();
+      await pumpEventQueue();
+      expect(call.isCancelled, isFalse);
+      verify(harness.stream.terminate()).called(1);
     },
   );
 
@@ -369,19 +379,21 @@ void main() {
       await pumpEventQueue();
 
       await subscription.cancel();
+      // Awaiting cancellation completes underlying stream termination.
+      verify(harness.stream.terminate()).called(1);
 
       requests.add(2);
       await requests.close();
+
+      // Explicit cancel() on an already-cancelled call is a safe no-op.
+      await call.cancel();
       await pumpEventQueue();
 
       expect(call.isCancelled, isTrue);
       expect(errors, isEmpty);
       expect(await call.headers, isEmpty);
       expect(await call.trailers, isEmpty);
-      verify(harness.stream.terminate()).called(1);
-
-      // Explicit cancel() on an already-closed call is a safe no-op.
-      await call.cancel();
+      verifyNever(harness.stream.terminate());
     },
   );
 
@@ -409,6 +421,93 @@ void main() {
       verifyNever(
         harness.transport.makeRequest(any, endStream: anyNamed('endStream')),
       );
+    },
+  );
+
+  test(
+    'Concurrent cancel() calls await the same termination and terminate once',
+    () async {
+      isTimelineLoggingEnabled = true;
+      addTearDown(() => isTimelineLoggingEnabled = false);
+
+      final requests = StreamController<int>();
+      final call = harness.channel.createCall(
+        streamingMethod,
+        requests.stream,
+        CallOptions(),
+      );
+      final responseFuture = ResponseFuture(call);
+
+      await pumpEventQueue();
+      harness.sendResponseHeader();
+      await pumpEventQueue();
+
+      final expectedError = expectLater(
+        responseFuture,
+        throwsA(
+          isA<GrpcError>().having((e) => e.code, 'code', StatusCode.cancelled),
+        ),
+      );
+      final firstCancel = call.cancel();
+      final secondCancel = call.cancel();
+      await Future.wait([firstCancel, secondCancel]);
+      // Stream termination completed before cancel() futures resolved.
+      verify(harness.stream.terminate()).called(1);
+
+      await expectedError;
+      await pumpEventQueue();
+      expect(call.isCancelled, isTrue);
+      verifyNever(harness.stream.terminate());
+      await requests.close();
+    },
+  );
+
+  test(
+    'Trailers-Only non-zero grpc-status with timeline enabled does not double-close',
+    () async {
+      isTimelineLoggingEnabled = true;
+      addTearDown(() => isTimelineLoggingEnabled = false);
+
+      final requests = StreamController<int>();
+      final call = harness.channel.createCall(
+        streamingMethod,
+        requests.stream,
+        CallOptions(),
+      );
+      final responseFuture = ResponseFuture(call);
+
+      await pumpEventQueue();
+      final expectedError = expectLater(
+        responseFuture,
+        throwsA(
+          isA<GrpcError>().having(
+            (e) => e.code,
+            'code',
+            StatusCode.permissionDenied,
+          ),
+        ),
+      );
+      harness.toClient.add(
+        HeadersStreamMessage([
+          Header.ascii(':status', '200'),
+          Header.ascii('content-type', 'application/grpc'),
+          Header.ascii('grpc-status', '${StatusCode.permissionDenied}'),
+          Header.ascii('grpc-message', 'permission denied'),
+        ], endStream: true),
+      );
+      await harness.toClient.close();
+
+      await expectedError;
+      await pumpEventQueue();
+      expect(await call.headers, containsPair('grpc-status', '7'));
+      expect(await call.trailers, containsPair('grpc-status', '7'));
+      expect(call.isCancelled, isFalse);
+
+      await call.cancel();
+      await pumpEventQueue();
+      expect(call.isCancelled, isFalse);
+      verify(harness.stream.terminate()).called(1);
+      await requests.close();
     },
   );
 }
