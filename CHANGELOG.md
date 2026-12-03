@@ -1,5 +1,10 @@
 ## 5.2.2-wip
 
+- Client connections, and server connections started without
+  `http2ServerSettings`, use a 256 KiB stream and a 1 MiB connection receive
+  window instead of HTTP/2's default 64 KiB. `package:http2` then acknowledges
+  received data once per half window instead of once per DATA frame, so large
+  and streamed responses no longer stall on window updates.
 - Fix server keep-alive enforcement terminating a healthy connection with
   `ENHANCE_YOUR_CALM` when a `PING` arrived in the same read as request data,
   and stop buffering an event per received message for the lifetime of a
