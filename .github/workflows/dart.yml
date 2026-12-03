@@ -72,6 +72,7 @@ jobs:
         run: |
           ENVOY_VERSION="1.40.2"
           curl -fsSL -o envoy "https://github.com/envoyproxy/envoy/releases/download/v${ENVOY_VERSION}/envoy-${ENVOY_VERSION}-linux-x86_64"
+          echo "1d64506e25c1844f146162ddb2ece7010fa4e784faddb40a079021491f1f03cc  envoy" | sha256sum -c -
           chmod +x envoy
           sudo mv envoy /usr/bin/envoy
         shell: bash
