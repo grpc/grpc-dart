@@ -151,6 +151,10 @@ class ServerHandler extends ServiceCall {
   // -- Idle state, incoming data --
 
   void _onDataIdle(GrpcMessage headerMessage) async {
+    if (isCanceled) {
+      _onDone();
+      return;
+    }
     onDataReceived?.add(null);
     if (headerMessage is! GrpcMetadata) {
       _sendError(GrpcError.unimplemented('Expected header frame'));
@@ -188,6 +192,10 @@ class ServerHandler extends ServiceCall {
     _descriptor = descriptor;
 
     final error = await _applyInterceptors();
+    if (isCanceled) {
+      _onDone();
+      return;
+    }
     if (error != null) {
       _sendError(error);
       _sinkIncoming();
@@ -276,6 +284,7 @@ class ServerHandler extends ServiceCall {
   // -- Active state, incoming data --
 
   void _onDataActive(GrpcMessage message) {
+    if (isCanceled) return;
     if (message is! GrpcData) {
       final error = GrpcError.unimplemented('Expected request');
       _sendError(error);
@@ -316,12 +325,13 @@ class ServerHandler extends ServiceCall {
   // -- Active state, outgoing response data --
 
   void _onResponse(dynamic response) {
+    if (isCanceled) return;
+    final List<int> framedResponse;
     try {
-      final bytes = _descriptor.serialize(response);
-      if (!_headersSent) {
-        sendHeaders();
-      }
-      _stream.sendData(frame(bytes, _callEncodingCodec));
+      framedResponse = frame(
+        _descriptor.serialize(response),
+        _callEncodingCodec,
+      );
     } catch (error, trace) {
       final grpcError = GrpcError.internal('Error sending response: $error');
       if (!_requests!.isClosed) {
@@ -332,14 +342,23 @@ class ServerHandler extends ServiceCall {
       }
       _sendError(grpcError, trace);
       _cancelResponseSubscription();
+      return;
     }
+    _sendUnlessOutgoingClosed(() {
+      if (!_headersSent) {
+        sendHeaders();
+      }
+      _stream.sendData(framedResponse);
+    });
   }
 
   void _onResponseDone() {
-    sendTrailers();
+    if (isCanceled) return;
+    _sendUnlessOutgoingClosed(sendTrailers);
   }
 
   void _onResponseError(Object error, StackTrace trace) {
+    if (isCanceled) return;
     if (error is GrpcError) {
       _sendError(error, trace);
     } else {
@@ -438,12 +457,14 @@ class ServerHandler extends ServiceCall {
   }
 
   void _onDoneError() {
-    _sendError(GrpcError.unavailable('Request stream closed unexpectedly'));
+    if (!isCanceled) {
+      _sendError(GrpcError.unavailable('Request stream closed unexpectedly'));
+    }
     _onDone();
   }
 
   void _onDoneExpected() {
-    if (!(_hasReceivedRequest || _descriptor.streamingRequest)) {
+    if (!isCanceled && !(_hasReceivedRequest || _descriptor.streamingRequest)) {
       final error = GrpcError.unimplemented('No request received');
       _sendError(error);
       _requests!.addError(error);
@@ -467,11 +488,29 @@ class ServerHandler extends ServiceCall {
   void _sendError(GrpcError error, [StackTrace? trace]) {
     _errorHandler?.call(error, trace);
 
-    sendTrailers(
-      status: error.code,
-      message: error.message,
-      errorTrailers: error.trailers,
+    _sendUnlessOutgoingClosed(
+      () => sendTrailers(
+        status: error.code,
+        message: error.message,
+        errorTrailers: error.trailers,
+      ),
     );
+  }
+
+  void _sendUnlessOutgoingClosed(void Function() send) {
+    try {
+      send();
+    } on StateError {
+      _onOutgoingClosed();
+    }
+  }
+
+  void _onOutgoingClosed() {
+    cancel();
+    if (_requests != null && !_requests!.isClosed) {
+      _requests!.addError(GrpcError.cancelled('Cancelled'));
+    }
+    _onDone();
   }
 
   void cancel() {

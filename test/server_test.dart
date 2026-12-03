@@ -313,6 +313,152 @@ void main() {
     },
   );
 
+  group('Server does not write to a closed outgoing stream', () {
+    Future<ServiceCall> startServerStreamingCall(
+      StreamController<int> responses,
+    ) {
+      final handlerCall = Completer<ServiceCall>();
+      harness
+        ..service.serverStreamingHandler = (call, request) {
+          handlerCall.complete(call);
+          return responses.stream;
+        }
+        ..sendRequestHeader('/Test/ServerStreaming')
+        ..sendData(dummyValue);
+      return handlerCall.future;
+    }
+
+    test('when a response is sent before cancellation is observed', () async {
+      final responses = StreamController<int>();
+      final call = await startServerStreamingCall(responses);
+
+      unawaited(harness.fromServer.close());
+      responses.add(dummyValue);
+      await pumpEventQueue();
+
+      expect(call.isCanceled, isTrue);
+      await responses.close();
+    });
+
+    test(
+      'when the response stream ends before cancellation is observed',
+      () async {
+        final responses = StreamController<int>();
+        final call = await startServerStreamingCall(responses);
+
+        unawaited(harness.fromServer.close());
+        await responses.close();
+        await pumpEventQueue();
+
+        expect(call.isCanceled, isTrue);
+      },
+    );
+
+    test(
+      'when the response stream fails before cancellation is observed',
+      () async {
+        final responses = StreamController<int>();
+        final call = await startServerStreamingCall(responses);
+
+        unawaited(harness.fromServer.close());
+        responses.addError(GrpcError.internal('Failed'));
+        await pumpEventQueue();
+
+        expect(call.isCanceled, isTrue);
+        await responses.close();
+      },
+    );
+
+    group('when the call is canceled during an async interceptor', () {
+      late Completer<GrpcError?> interceptorResult;
+      late Completer<ServiceCall> interceptedCall;
+      var handlerInvoked = false;
+
+      setUp(() {
+        interceptorResult = Completer<GrpcError?>();
+        interceptedCall = Completer<ServiceCall>();
+        handlerInvoked = false;
+        harness
+          ..interceptor.handler = (call, method) {
+            interceptedCall.complete(call);
+            return interceptorResult.future;
+          }
+          ..service.unaryHandler = (call, request) async {
+            handlerInvoked = true;
+            return dummyValue;
+          }
+          ..fromServer.stream.listen(
+            expectAsync1((_) {}, count: 0),
+            onError: expectAsync1((dynamic _) {}, count: 0),
+          )
+          ..sendRequestHeader('/Test/Unary')
+          ..sendData(dummyValue);
+      });
+
+      Future<void> cancelDuringInterceptor(GrpcError? result) async {
+        final call = await interceptedCall.future;
+        await harness.fromServer.close();
+        await pumpEventQueue();
+        expect(call.isCanceled, isTrue);
+
+        interceptorResult.complete(result);
+        await pumpEventQueue();
+      }
+
+      test('the handler is not invoked if the interceptor allows', () async {
+        await cancelDuringInterceptor(null);
+        expect(handlerInvoked, isFalse);
+      });
+
+      test('no error is sent if the interceptor rejects', () async {
+        await cancelDuringInterceptor(GrpcError.unauthenticated('Rejected'));
+        expect(handlerInvoked, isFalse);
+      });
+    });
+
+    test('request stream is closed when the client finishes after '
+        'cancellation', () async {
+      final handlerCall = Completer<ServiceCall>();
+      final receivedRequests = Completer<List<int>>();
+      harness
+        ..service.clientStreamingHandler = (call, request) async {
+          handlerCall.complete(call);
+          receivedRequests.complete(await request.toList());
+          return dummyValue;
+        }
+        ..fromServer.stream.listen(expectAsync1((_) {}, count: 0))
+        ..sendRequestHeader('/Test/ClientStreaming')
+        ..sendData(dummyValue);
+
+      final call = await handlerCall.future;
+      await pumpEventQueue();
+      await harness.fromServer.close();
+      await pumpEventQueue();
+      expect(call.isCanceled, isTrue);
+
+      await harness.toServer.close();
+      expect(
+        await receivedRequests.future.timeout(const Duration(seconds: 5)),
+        [dummyValue],
+      );
+    });
+
+    test(
+      'no error is sent when the request stream closes after cancellation',
+      () async {
+        harness.fromServer.stream.listen(
+          expectAsync1((_) {}, count: 0),
+          onError: expectAsync1((dynamic _) {}, count: 0),
+        );
+        await harness.fromServer.close();
+        await pumpEventQueue();
+
+        await harness.toServer.close();
+        await pumpEventQueue();
+      },
+    );
+  });
+
   group('Server with interceptor', () {
     group('processes calls if interceptor allows request', () {
       const expectedRequest = 5;
