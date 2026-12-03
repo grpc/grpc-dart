@@ -10,6 +10,12 @@
   abandons the connection when `done` completes with an error. Previously the
   dead connection stayed in the channel and `ClientChannel.shutdown()` never
   completed ([#865](https://github.com/grpc/grpc-dart/issues/865)).
+- `Http2ClientConnection` now abandons a connection on `done` only while it is
+  the current connection, so a late `done` of a connection that was already
+  replaced no longer abandons the new one. A connection that closes while it
+  is being set up (before it is stored) is rejected instead of being stored as
+  `ready`, which also left `ClientChannel.shutdown()` waiting forever
+  ([#865](https://github.com/grpc/grpc-dart/issues/865)).
 
 ## 5.2.1
 

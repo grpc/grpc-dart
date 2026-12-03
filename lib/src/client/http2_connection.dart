@@ -88,10 +88,21 @@ class Http2ClientConnection implements connection.ClientConnection {
     final connection = await _transportConnector.connect();
     // The connector signals the end of this connection through [done]; an
     // error there means the same - the connection is gone.
-    _transportConnector.done.then(
-      (_) => _abandonConnection(),
-      onError: (_) => _abandonConnection(),
-    );
+    //
+    // Only abandon the connection if it is still the current one: by the time
+    // [done] completes, this connection may have been replaced (for example,
+    // abandoned by [_refreshConnectionIfUnhealthy] and followed by a new one),
+    // or not stored yet (it closed during the delay below).
+    var closedBeforeStored = false;
+    void onDone() {
+      if (identical(_transportConnection, connection)) {
+        _abandonConnection();
+      } else {
+        closedBeforeStored = true;
+      }
+    }
+
+    _transportConnector.done.then((_) => onDone(), onError: (_) => onDone());
 
     // Give the settings settings-frame a bit of time to arrive.
     // TODO(sigurdm): This is a hack. The http2 package should expose a way of
@@ -101,6 +112,12 @@ class Http2ClientConnection implements connection.ClientConnection {
     if (_state == ConnectionState.shutdown) {
       _transportConnector.shutdown();
       throw _ShutdownException();
+    }
+    if (closedBeforeStored) {
+      // The connection is already gone; storing it would leave a dead
+      // connection in the channel as `ready`.
+      _transportConnector.shutdown();
+      throw _TransportClosedException();
     }
     return connection;
   }
@@ -551,3 +568,8 @@ class SocketTransportConnector implements ClientTransportConnector {
 }
 
 class _ShutdownException implements Exception {}
+
+class _TransportClosedException implements Exception {
+  @override
+  String toString() => 'The connection was closed while it was being set up.';
+}
