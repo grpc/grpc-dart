@@ -1,5 +1,10 @@
 ## 5.2.2-wip
 
+- Fix active streams being killed when `ChannelOptions.connectionTimeout`
+  triggers a connection refresh. Retired transports with active streams now
+  drain until their streams finish before sending `GOAWAY`, while new RPCs use
+  a fresh connection ([#752](https://github.com/grpc/grpc-dart/issues/752),
+  [#802](https://github.com/grpc/grpc-dart/issues/802)).
 - Fix client keepalive pings stopping for good after the transport stayed idle
   longer than the remaining ping delay. The ping timer that fired while idle is
   now dropped, so a new ping is scheduled when the transport goes active again

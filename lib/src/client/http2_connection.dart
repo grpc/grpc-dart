@@ -53,6 +53,12 @@ class Http2ClientConnection implements connection.ClientConnection {
 
   final ClientTransportConnector _transportConnector;
   ClientTransportConnection? _transportConnection;
+  bool _isTransportActive = false;
+
+  /// Transports retired by [ChannelOptions.connectionTimeout] that still have
+  /// active streams draining, mapped to their per-transport keepalive manager.
+  final Map<ClientTransportConnection, ClientKeepAlive?> _drainingTransports =
+      {};
 
   /// Used for idle and reconnect timeout, depending on [_state].
   Timer? _timer;
@@ -86,7 +92,17 @@ class Http2ClientConnection implements connection.ClientConnection {
 
   Future<ClientTransportConnection> connectTransport() async {
     final connection = await _transportConnector.connect();
-    _transportConnector.done.then((_) => _abandonConnection());
+    var connectionClosed = false;
+    void onConnectionDone([Object? _]) {
+      connectionClosed = true;
+      if (_transportConnection == connection) {
+        _abandonConnection();
+      } else {
+        _finishDrainingTransport(connection);
+      }
+    }
+
+    _transportConnector.done.then(onConnectionDone, onError: onConnectionDone);
 
     // Give the settings settings-frame a bit of time to arrive.
     // TODO(sigurdm): This is a hack. The http2 package should expose a way of
@@ -96,6 +112,10 @@ class Http2ClientConnection implements connection.ClientConnection {
     if (_state == ConnectionState.shutdown) {
       _transportConnector.shutdown();
       throw _ShutdownException();
+    }
+    if (connectionClosed) {
+      connection.terminate().ignore();
+      throw TransportException('Connection closed while connecting.');
     }
     return connection;
   }
@@ -110,6 +130,7 @@ class Http2ClientConnection implements connection.ClientConnection {
         .then<void>((transport) async {
           _currentReconnectDelay = null;
           _transportConnection = transport;
+          _isTransportActive = false;
           if (options.keepAlive.shouldSendPings) {
             keepAliveManager = ClientKeepAlive(
               options: options.keepAlive,
@@ -120,14 +141,19 @@ class Http2ClientConnection implements connection.ClientConnection {
               },
               onPingTimeout: () => transport.finish(),
             );
+            final transportKeepAlive = keepAliveManager;
             transport.onFrameReceived.listen(
-              (_) => keepAliveManager?.onFrameReceived(),
+              (_) => transportKeepAlive?.onFrameReceived(),
             );
           }
           _connectionLifeTimer
             ..reset()
             ..start();
-          transport.onActiveStateChanged = _handleActiveStateChanged;
+          transport.onActiveStateChanged = (isActive) {
+            if (_transportConnection == transport) {
+              _handleActiveStateChanged(isActive);
+            }
+          };
           _setState(ConnectionState.ready);
 
           if (_hasPendingCalls()) {
@@ -145,16 +171,38 @@ class Http2ClientConnection implements connection.ClientConnection {
   ///
   /// Assumes [_transportConnection] is not `null`.
   void _refreshConnectionIfUnhealthy() {
-    final isHealthy = _transportConnection!.isOpen;
+    final transport = _transportConnection!;
+    final isHealthy = transport.isOpen;
     final shouldRefresh =
         _connectionLifeTimer.elapsed > options.connectionTimeout;
+    var draining = false;
     if (shouldRefresh) {
-      _transportConnection!.finish();
-      keepAliveManager?.onTransportTermination();
+      if (_isTransportActive) {
+        // Defer finish() until all active streams on this transport complete.
+        // Calling finish() immediately sends a client GOAWAY while streams are
+        // still open, which causes servers to abort them.
+        draining = true;
+        _drainingTransports[transport] = keepAliveManager;
+        transport.onActiveStateChanged = (isActive) {
+          if (!isActive) {
+            _finishDrainingTransport(transport);
+          }
+        };
+      } else {
+        transport.finish().catchError((_) {});
+        keepAliveManager?.onTransportTermination();
+      }
     }
     if (!isHealthy || shouldRefresh) {
-      _abandonConnection();
+      _abandonConnection(terminateKeepAlive: !draining);
     }
+  }
+
+  void _finishDrainingTransport(ClientTransportConnection transport) {
+    if (!_drainingTransports.containsKey(transport)) return;
+    final drainingKeepAlive = _drainingTransports.remove(transport);
+    drainingKeepAlive?.onTransportTermination();
+    transport.finish().catchError((_) {});
   }
 
   @override
@@ -225,14 +273,28 @@ class Http2ClientConnection implements connection.ClientConnection {
   Future<void> shutdown() async {
     if (_state == ConnectionState.shutdown) return;
     _setShutdownState();
-    await _transportConnection?.finish();
+    final draining = List.of(_drainingTransports.keys);
+    await Future.wait([
+      if (_transportConnection != null) _transportConnection!.finish(),
+      for (final transport in draining)
+        transport.finish().whenComplete(() {
+          _drainingTransports.remove(transport)?.onTransportTermination();
+        }),
+    ]);
     keepAliveManager?.onTransportTermination();
   }
 
   @override
   Future<void> terminate() async {
     _setShutdownState();
-    await _transportConnection?.terminate();
+    final draining = List.of(_drainingTransports.keys);
+    await Future.wait([
+      if (_transportConnection != null) _transportConnection!.terminate(),
+      for (final transport in draining)
+        transport.terminate().whenComplete(() {
+          _drainingTransports.remove(transport)?.onTransportTermination();
+        }),
+    ]);
     keepAliveManager?.onTransportTermination();
   }
 
@@ -265,6 +327,7 @@ class Http2ClientConnection implements connection.ClientConnection {
   }
 
   void _handleActiveStateChanged(bool isActive) {
+    _isTransportActive = isActive;
     if (isActive) {
       _cancelTimer();
       keepAliveManager?.onTransportActive();
@@ -303,15 +366,18 @@ class Http2ClientConnection implements connection.ClientConnection {
     _connect();
   }
 
-  void _disconnect() {
+  void _disconnect({bool terminateKeepAlive = true}) {
     _transportConnection = null;
-    keepAliveManager?.onTransportTermination();
+    _isTransportActive = false;
+    if (terminateKeepAlive) {
+      keepAliveManager?.onTransportTermination();
+    }
     keepAliveManager = null;
   }
 
-  void _abandonConnection() {
+  void _abandonConnection({bool terminateKeepAlive = true}) {
     _cancelTimer();
-    _disconnect();
+    _disconnect(terminateKeepAlive: terminateKeepAlive);
 
     if (_state == ConnectionState.idle || _state == ConnectionState.shutdown) {
       // All good.
@@ -321,7 +387,9 @@ class Http2ClientConnection implements connection.ClientConnection {
     // We were not planning to close the socket.
     if (!_hasPendingCalls()) {
       // No pending calls. Just hop to idle, and wait for a new RPC.
-      keepAliveManager?.onTransportIdle();
+      if (terminateKeepAlive) {
+        keepAliveManager?.onTransportIdle();
+      }
       _setState(ConnectionState.idle);
       return;
     }

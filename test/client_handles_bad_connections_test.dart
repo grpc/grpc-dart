@@ -33,6 +33,11 @@ class TestClient extends grpc.Client {
     (int value) => [value],
     (List<int> value) => value[0],
   );
+  static final _$controlledStream = grpc.ClientMethod<int, int>(
+    '/test.TestService/controlledStream',
+    (int value) => [value],
+    (List<int> value) => value[0],
+  );
 
   TestClient(super.channel);
 
@@ -43,17 +48,41 @@ class TestClient extends grpc.Client {
       options: options,
     );
   }
+
+  grpc.ResponseStream<int> controlledStream(
+    int request, {
+    grpc.CallOptions? options,
+  }) {
+    return $createStreamingCall(
+      _$controlledStream,
+      Stream.value(request),
+      options: options,
+    );
+  }
 }
 
 class TestService extends grpc.Service {
   @override
   String get $name => 'test.TestService';
 
-  TestService() {
+  Stream<int> Function(grpc.ServiceCall call, Future<int> request)?
+  onControlledStream;
+
+  TestService({this.onControlledStream}) {
     $addMethod(
       grpc.ServiceMethod<int, int>(
         'stream',
         stream,
+        false,
+        true,
+        (List<int> value) => value[0],
+        (int value) => [value],
+      ),
+    );
+    $addMethod(
+      grpc.ServiceMethod<int, int>(
+        'controlledStream',
+        controlledStream,
         false,
         true,
         (List<int> value) => value[0],
@@ -66,6 +95,10 @@ class TestService extends grpc.Service {
     yield 1;
     yield 2;
     yield 3;
+  }
+
+  Stream<int> controlledStream(grpc.ServiceCall call, Future<int> request) {
+    return onControlledStream!(call, request);
   }
 }
 
@@ -145,5 +178,152 @@ Future<void> main() async {
     ]);
     expect(states.where((x) => x == grpc.ConnectionState.ready).length, 2);
     server.shutdown();
+  });
+
+  testTcpAndUds(
+    'active stream survives connectionTimeout refresh while new RPCs reconnect',
+    (address) async {
+      final serverStreamController = StreamController<int>();
+      late grpc.ServiceCall serverCall;
+      final server = grpc.Server.create(
+        services: [
+          TestService(
+            onControlledStream: (call, request) {
+              serverCall = call;
+              return serverStreamController.stream;
+            },
+          ),
+        ],
+      );
+      await server.serve(address: address, port: 0);
+      addTearDown(server.shutdown);
+
+      final channel = FixedConnectionClientChannel(
+        Http2ClientConnection(
+          address,
+          server.port!,
+          grpc.ChannelOptions(
+            idleTimeout: Duration(minutes: 1),
+            connectionTimeout: Duration(milliseconds: 100),
+            credentials: grpc.ChannelCredentials.insecure(),
+          ),
+        ),
+      );
+      addTearDown(channel.terminate);
+
+      final testClient = TestClient(channel);
+      final received = <int>[];
+      final firstMessage = Completer<void>();
+      final streamDone = Completer<void>();
+      Object? streamError;
+
+      final sub = testClient
+          .controlledStream(1)
+          .listen(
+            (value) {
+              received.add(value);
+              if (!firstMessage.isCompleted) firstMessage.complete();
+            },
+            onError: (Object error) {
+              streamError = error;
+              if (!streamDone.isCompleted) streamDone.complete();
+            },
+            onDone: () {
+              if (!streamDone.isCompleted) streamDone.complete();
+            },
+          );
+      addTearDown(sub.cancel);
+
+      serverStreamController.add(10);
+      await firstMessage.future.timeout(Duration(seconds: 5));
+      expect(received, [10]);
+
+      // Wait past connectionTimeout, then issue a new RPC.
+      await Future.delayed(Duration(milliseconds: 150));
+      expect(await testClient.stream(1).toList(), [1, 2, 3]);
+      expect(
+        channel.states.where((x) => x == grpc.ConnectionState.ready).length,
+        2,
+      );
+
+      // The previously active stream must still be alive and receive messages
+      // and completion normally.
+      expect(serverCall.isCanceled, isFalse);
+      serverStreamController.add(20);
+      serverStreamController.add(30);
+      await serverStreamController.close();
+      await streamDone.future.timeout(Duration(seconds: 5));
+
+      expect(streamError, isNull);
+      expect(received, [10, 20, 30]);
+
+      // Give the draining transport time to close, then verify closing the old
+      // transport did not abandon the new healthy connection.
+      await Future.delayed(Duration(milliseconds: 50));
+      expect(await testClient.stream(1).toList(), [1, 2, 3]);
+      expect(
+        channel.states.where((x) => x == grpc.ConnectionState.ready).length,
+        2,
+      );
+
+      await channel.shutdown();
+    },
+  );
+
+  testTcpAndUds('terminate closes active streams on connections draining after '
+      'connectionTimeout', (address) async {
+    final serverStreamController = StreamController<int>();
+    final server = grpc.Server.create(
+      services: [
+        TestService(
+          onControlledStream: (call, request) => serverStreamController.stream,
+        ),
+      ],
+    );
+    await server.serve(address: address, port: 0);
+    addTearDown(() async {
+      await serverStreamController.close();
+      await server.shutdown();
+    });
+
+    final channel = FixedConnectionClientChannel(
+      Http2ClientConnection(
+        address,
+        server.port!,
+        grpc.ChannelOptions(
+          idleTimeout: Duration(minutes: 1),
+          connectionTimeout: Duration(milliseconds: 100),
+          credentials: grpc.ChannelCredentials.insecure(),
+        ),
+      ),
+    );
+
+    final testClient = TestClient(channel);
+    final firstMessage = Completer<void>();
+    final streamFailed = Completer<Object>();
+
+    final sub = testClient
+        .controlledStream(1)
+        .listen(
+          (_) {
+            if (!firstMessage.isCompleted) firstMessage.complete();
+          },
+          onError: (Object error) {
+            if (!streamFailed.isCompleted) streamFailed.complete(error);
+          },
+        );
+    addTearDown(sub.cancel);
+
+    serverStreamController.add(10);
+    await firstMessage.future.timeout(Duration(seconds: 5));
+
+    // Trigger connectionTimeout refresh with a new RPC.
+    await Future.delayed(Duration(milliseconds: 150));
+    expect(await testClient.stream(1).toList(), [1, 2, 3]);
+
+    // Terminating the channel must terminate the draining transport too.
+    await channel.terminate().timeout(Duration(seconds: 5));
+    final error = await streamFailed.future.timeout(Duration(seconds: 5));
+    expect(error, isA<grpc.GrpcError>());
   });
 }
