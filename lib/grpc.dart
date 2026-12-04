@@ -15,6 +15,7 @@
 
 export 'src/auth/auth.dart' show BaseAuthenticator;
 export 'src/auth/auth_io.dart'
+    if (dart.library.js_interop) 'src/unsupported_on_web.dart'
     show
         applicationDefaultCredentialsAuthenticator,
         ComputeEngineAuthenticator,
@@ -23,10 +24,15 @@ export 'src/client/call.dart' show ClientCall;
 export 'src/client/client.dart' show Client;
 export 'src/client/client_keepalive.dart' show ClientKeepAliveOptions;
 export 'src/client/client_transport_connector.dart'
+    if (dart.library.js_interop) 'src/unsupported_on_web.dart'
     show ClientTransportConnector;
 export 'src/client/connection.dart' show ConnectionState;
 export 'src/client/http2_channel.dart'
-    show ClientChannel, ClientTransportConnectorChannel;
+    if (dart.library.js_interop) 'src/client/http2_channel_web.dart'
+    show ClientChannel;
+export 'src/client/http2_channel.dart'
+    if (dart.library.js_interop) 'src/unsupported_on_web.dart'
+    show ClientTransportConnectorChannel;
 export 'src/client/interceptor.dart'
     show ClientInterceptor, ClientUnaryInvoker, ClientStreamingInvoker;
 export 'src/client/method.dart' show ClientMethod;
@@ -43,6 +49,7 @@ export 'src/server/call.dart' show ServiceCall;
 export 'src/server/interceptor.dart'
     show Interceptor, ServerInterceptor, ServerStreamingInvoker;
 export 'src/server/server.dart'
+    if (dart.library.js_interop) 'src/unsupported_on_web.dart'
     show
         ServerCredentials,
         ServerLocalCredentials,
@@ -57,6 +64,9 @@ export 'src/shared/codec_registry.dart';
 export 'src/shared/message.dart'
     show GrpcMessage, GrpcMetadata, GrpcData, grpcDecompressor;
 export 'src/shared/security.dart'
+    if (dart.library.js_interop) 'src/unsupported_on_web.dart'
     show supportedAlpnProtocols, createSecurityContext;
-export 'src/shared/streams.dart' show GrpcHttpEncoder, GrpcHttpDecoder;
+export 'src/shared/streams.dart'
+    if (dart.library.js_interop) 'src/unsupported_on_web.dart'
+    show GrpcHttpEncoder, GrpcHttpDecoder;
 export 'src/shared/timeout.dart' show toTimeoutString, fromTimeoutString;
