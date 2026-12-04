@@ -1,5 +1,9 @@
-## 5.2.2-wip
+## 5.3.0-wip
 
+- Add gRPC Server Reflection support (`grpc.reflection.v1` and
+  `grpc.reflection.v1alpha`) via `ServerReflectionService`,
+  `ServerReflectionVersion`, and the `package:grpc/reflection.dart` library
+  ([#78](https://github.com/grpc/grpc-dart/issues/78)).
 - Fix client keepalive pings stopping for good after the transport stayed idle
   longer than the remaining ping delay. The ping timer that fired while idle is
   now dropped, so a new ping is scheduled when the transport goes active again

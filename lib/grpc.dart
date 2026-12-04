@@ -42,6 +42,8 @@ export 'src/client/transport/http2_credentials.dart'
 export 'src/server/call.dart' show ServiceCall;
 export 'src/server/interceptor.dart'
     show Interceptor, ServerInterceptor, ServerStreamingInvoker;
+export 'src/server/reflection_service.dart'
+    show ServerReflectionService, ServerReflectionVersion;
 export 'src/server/server.dart'
     show
         ServerCredentials,
