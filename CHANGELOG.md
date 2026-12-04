@@ -1,5 +1,9 @@
 ## 5.2.2-wip
 
+- Fix unhandled `TransportConnectionException` (`HTTP/2 errorCode: 10`) escaping
+  when a transport closes while a client keepalive ping is in flight
+  ([#738](https://github.com/grpc/grpc-dart/issues/738),
+  [#835](https://github.com/grpc/grpc-dart/issues/835)).
 - Fix client keepalive pings stopping for good after the transport stayed idle
   longer than the remaining ping delay. The ping timer that fired while idle is
   now dropped, so a new ping is scheduled when the transport goes active again
