@@ -321,7 +321,11 @@ abstract class _Harness {
     final clientSubscription = fromClient.stream.listen(
       expectAsync1(handleServerMessage, count: serverHandlers.length),
       onError: expectAsync1((dynamic _) {}, count: 0),
-      onDone: expectAsync0(doneHandler ?? () {}, count: expectDone ? 1 : 0),
+      // When [expectDone] is false, `Http2TransportStream.terminate` still
+      // closes `_outgoingMessages` (propagating `onDone` to `fromClient`) in a
+      // microtask race with `clientSubscription.cancel()` below, so we skip
+      // asserting that `onDone` never fires.
+      onDone: expectDone ? expectAsync0(doneHandler ?? () {}) : null,
     );
 
     final result = await clientCall;

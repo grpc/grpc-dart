@@ -1,3 +1,24 @@
+## 5.2.2-wip
+
+- Fix `StateError` crashes on abnormally closed HTTP/2 streams and cancelled or
+  completed `ClientCall` response subscriptions.
+- Fix client keepalive pings stopping for good after the transport stayed idle
+  longer than the remaining ping delay. The ping timer that fired while idle is
+  now dropped, so a new ping is scheduled when the transport goes active again
+  ([#840](https://github.com/grpc/grpc-dart/issues/840)).
+- Abandon a client connection that the server reset after a call had started:
+  `SocketTransportConnector.done` now completes when the incoming stream fails
+  or ends (and the socket is destroyed), and `Http2ClientConnection` also
+  abandons the connection when `done` completes with an error. Previously the
+  dead connection stayed in the channel and `ClientChannel.shutdown()` never
+  completed ([#865](https://github.com/grpc/grpc-dart/issues/865)).
+- `Http2ClientConnection` now abandons a connection on `done` only while it is
+  the current connection, so a late `done` of a connection that was already
+  replaced no longer abandons the new one. A connection that closes while it
+  is being set up (before it is stored) is rejected instead of being stored as
+  `ready`, which also left `ClientChannel.shutdown()` waiting forever
+  ([#865](https://github.com/grpc/grpc-dart/issues/865)).
+
 ## 5.2.1
 
 - Fix `HttpBasedAuthenticator.obtainAccessCredentials` getting permanently stuck
