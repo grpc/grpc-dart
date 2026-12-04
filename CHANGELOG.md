@@ -1,5 +1,9 @@
 ## 5.2.2-wip
 
+- Conditionally hide native-only `dart:io` exports on web in
+  `package:grpc/grpc.dart` (keeping a `ClientChannel` web stub) so
+  `package:grpc` is recognized as web and Wasm compatible on pub.dev
+  ([#780](https://github.com/grpc/grpc-dart/issues/780)).
 - Fix `StateError` crashes on abnormally closed HTTP/2 streams and cancelled or
   completed `ClientCall` response subscriptions.
 - Fix client keepalive pings stopping for good after the transport stayed idle
