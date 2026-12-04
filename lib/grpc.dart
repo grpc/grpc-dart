@@ -28,7 +28,11 @@ export 'src/client/connection.dart' show ConnectionState;
 export 'src/client/http2_channel.dart'
     show ClientChannel, ClientTransportConnectorChannel;
 export 'src/client/interceptor.dart'
-    show ClientInterceptor, ClientUnaryInvoker, ClientStreamingInvoker;
+    show
+        AsyncClientInterceptor,
+        ClientInterceptor,
+        ClientUnaryInvoker,
+        ClientStreamingInvoker;
 export 'src/client/method.dart' show ClientMethod;
 export 'src/client/options.dart'
     show
