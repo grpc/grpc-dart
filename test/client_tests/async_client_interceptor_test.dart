@@ -969,10 +969,14 @@ void main() {
 
         final headersBefore = wrapped.headers;
         final expectedError = StateError('token fetch failed');
+        final headersFailure = expectLater(
+          headersBefore,
+          throwsA(expectedError),
+        );
         outer.completeError(expectedError, StackTrace.current);
 
         await expectLater(wrapped, throwsA(expectedError));
-        await expectLater(headersBefore, throwsA(expectedError));
+        await headersFailure;
         // Accessing trailers after outer error should also report the error.
         await expectLater(wrapped.trailers, throwsA(expectedError));
       },
