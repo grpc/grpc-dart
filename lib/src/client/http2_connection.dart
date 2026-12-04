@@ -113,12 +113,8 @@ class Http2ClientConnection implements connection.ClientConnection {
           if (options.keepAlive.shouldSendPings) {
             keepAliveManager = ClientKeepAlive(
               options: options.keepAlive,
-              ping: () {
-                if (transport.isOpen) {
-                  transport.ping();
-                }
-              },
-              onPingTimeout: () => transport.finish(),
+              ping: () => transport.ping().ignore(),
+              onPingTimeout: () => transport.finish().ignore(),
             );
             transport.onFrameReceived.listen(
               (_) => keepAliveManager?.onFrameReceived(),

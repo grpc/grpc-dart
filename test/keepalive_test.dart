@@ -17,6 +17,7 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:grpc/grpc.dart';
 import 'package:grpc/src/client/client_keepalive.dart';
@@ -120,6 +121,83 @@ void main() {
       expect(unresponsiveChannel.newConnectionCounter, 2);
     },
   );
+
+  test('Closing transport while a keepalive ping is pending does not leak an '
+      'unhandled HTTP/2 error and allows the channel to recover', () async {
+    final connectionServer = ConnectionServer([FakeEchoService()]);
+    final rawServer = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(rawServer.close);
+
+    var connectionCount = 0;
+    rawServer.listen((socket) {
+      connectionCount++;
+      if (connectionCount == 1) {
+        // Send empty HTTP/2 SETTINGS frame so the client enters operational
+        // state, then wait for a client PING frame (type 0x06, flags 0x00)
+        // and drop the connection without acknowledging it.
+        socket.add(const [0, 0, 0, 4, 0, 0, 0, 0, 0]);
+        final buffer = <int>[];
+        const prefaceLength = 24;
+        var offset = prefaceLength;
+        socket.listen((chunk) {
+          buffer.addAll(chunk);
+          while (buffer.length >= offset + 9) {
+            final length =
+                (buffer[offset] << 16) |
+                (buffer[offset + 1] << 8) |
+                buffer[offset + 2];
+            final type = buffer[offset + 3];
+            final flags = buffer[offset + 4];
+            if (buffer.length < offset + 9 + length) break;
+            offset += 9 + length;
+            if (type == 0x06 && (flags & 0x01) == 0) {
+              socket.destroy();
+              return;
+            }
+          }
+        }, onError: (_) {});
+      } else {
+        connectionServer.serveConnection(
+          connection: ServerTransportConnection.viaSocket(socket),
+        );
+      }
+    });
+
+    final channel = ClientChannel(
+      InternetAddress.loopbackIPv4,
+      port: rawServer.port,
+      options: ChannelOptions(
+        credentials: ChannelCredentials.insecure(),
+        keepAlive: ClientKeepAliveOptions(
+          pingInterval: Duration(milliseconds: 20),
+          timeout: Duration(seconds: 5),
+        ),
+      ),
+    );
+    addTearDown(channel.terminate);
+
+    final states = <ConnectionState>[];
+    final stateSub = channel.onConnectionStateChanged.listen(states.add);
+    addTearDown(stateSub.cancel);
+
+    final client = EchoServiceClient(channel);
+
+    // Connection #1 will stall until the client sends a keepalive PING, then
+    // drop the socket while that ping is still pending.
+    await expectLater(
+      client.echo(EchoRequest(message: 'first')),
+      throwsA(isA<GrpcError>()),
+    );
+
+    // The channel must not be stuck in shutdown; a retry on the same channel
+    // should open connection #2 and succeed.
+    expect(states, isNot(contains(ConnectionState.shutdown)));
+    final response = await client.echo(EchoRequest(message: 'second'));
+    expect(response.message, 'Echo messsage');
+    expect(connectionCount, 2);
+
+    await channel.shutdown();
+  });
 }
 
 /// A wrapper around a [FakeHttp2ClientConnection]
