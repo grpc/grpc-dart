@@ -1,5 +1,10 @@
 ## 5.2.2-wip
 
+- Fix TLS 1.3 post-handshake client-certificate rejections being lost in
+  `SocketTransportConnector.connect()`. TLS connections now wait for the first
+  read event after sending the HTTP/2 client preface so fatal TLS alerts (or
+  early EOF) fail the connection with `UNAVAILABLE` and preserve the underlying
+  `TlsException` ([#841](https://github.com/grpc/grpc-dart/issues/841)).
 - Fix client keepalive pings stopping for good after the transport stayed idle
   longer than the remaining ping delay. The ping timer that fired while idle is
   now dropped, so a new ping is scheduled when the transport goes active again

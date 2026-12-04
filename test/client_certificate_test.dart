@@ -105,6 +105,137 @@ Future<void> main() async {
     await channel.shutdown();
     await server.shutdown();
   });
+
+  test(
+    'Rejected client certificate fails with UNAVAILABLE instead of timing out',
+    () async {
+      final server = await _setUpServer(true);
+      addTearDown(server.shutdown);
+
+      // Connect without a client certificate when the server requires one.
+      final channelContext =
+          SecurityContextChannelCredentials.baseSecurityContext();
+      final channelCredentials = SecurityContextChannelCredentials(
+        channelContext,
+        onBadCertificate: (cert, s) => true,
+      );
+      final channel = ClientChannel(
+        address,
+        port: server.port ?? 443,
+        options: ChannelOptions(credentials: channelCredentials),
+      );
+      addTearDown(channel.terminate);
+      final client = EchoServiceClient(channel);
+
+      await expectLater(
+        client.echo(
+          EchoRequest(),
+          options: CallOptions(timeout: Duration(seconds: 2)),
+        ),
+        throwsA(
+          isA<GrpcError>()
+              .having((e) => e.code, 'code', StatusCode.unavailable)
+              .having(
+                (e) => e.message,
+                'message',
+                contains('Error connecting:'),
+              ),
+        ),
+      );
+    },
+  );
+
+  test(
+    'TLS 1.3 post-handshake client certificate alert is surfaced as UNAVAILABLE',
+    () async {
+      if (!_hasOpenSsl()) {
+        markTestSkipped('openssl executable not available');
+        return;
+      }
+
+      // Reserve an ephemeral port for openssl s_server.
+      final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final port = probe.port;
+      await probe.close();
+
+      final proc = await Process.start('openssl', [
+        's_server',
+        '-accept',
+        '127.0.0.1:$port',
+        '-4',
+        '-naccept',
+        '1',
+        '-www',
+        '-tls1_3',
+        '-cert',
+        'test/data/localhost.crt',
+        '-key',
+        'test/data/localhost.key',
+        '-Verify',
+        '1',
+        '-verify_return_error',
+        '-alpn',
+        'h2',
+      ]);
+      addTearDown(() async {
+        proc.kill();
+        await proc.exitCode;
+      });
+
+      final ready = Completer<void>();
+      final stdoutBuf = StringBuffer();
+      final stderrBuf = StringBuffer();
+      proc.stdout.transform(const SystemEncoding().decoder).listen((chunk) {
+        stdoutBuf.write(chunk);
+        if (chunk.contains('ACCEPT') && !ready.isCompleted) {
+          ready.complete();
+        }
+      });
+      proc.stderr.transform(const SystemEncoding().decoder).listen((chunk) {
+        stderrBuf.write(chunk);
+      });
+      await ready.future.timeout(Duration(seconds: 5));
+
+      final channelContext =
+          SecurityContextChannelCredentials.baseSecurityContext()
+            ..useCertificateChain('test/data/localhost.crt')
+            ..usePrivateKey('test/data/localhost.key');
+      final channelCredentials = SecurityContextChannelCredentials(
+        channelContext,
+        authority: address,
+        onBadCertificate: (cert, s) => true,
+      );
+      final channel = ClientChannel(
+        InternetAddress.loopbackIPv4,
+        port: port,
+        options: ChannelOptions(credentials: channelCredentials),
+      );
+      addTearDown(channel.terminate);
+      final client = EchoServiceClient(channel);
+
+      await expectLater(
+        client.echo(
+          EchoRequest(),
+          options: CallOptions(timeout: Duration(seconds: 5)),
+        ),
+        throwsA(
+          isA<GrpcError>()
+              .having((e) => e.code, 'code', StatusCode.unavailable)
+              .having((e) => e.message, 'message', contains('TlsException'))
+              .having((e) => e.message, 'message', contains('ALERT')),
+        ),
+        reason: 'openssl stdout: $stdoutBuf\nopenssl stderr: $stderrBuf',
+      );
+    },
+  );
+}
+
+bool _hasOpenSsl() {
+  try {
+    return Process.runSync('openssl', ['version']).exitCode == 0;
+  } on ProcessException {
+    return false;
+  }
 }
 
 Future<Server> _setUpServer([bool requireClientCertificate = false]) async {
