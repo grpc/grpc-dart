@@ -1,5 +1,10 @@
 ## 5.2.2-wip
 
+- Fix `ServerHandler.sendTrailers` throwing `Null check operator used on a null value`
+  when `sendHeaders` fails before `_headersSent` is set or when `sendTrailers` is
+  called more than once, and ignore `StateError` when writing trailers to an
+  already-closed outgoing stream
+  ([#736](https://github.com/grpc/grpc-dart/issues/736)).
 - Fix `StateError` crashes on abnormally closed HTTP/2 streams and cancelled or
   completed `ClientCall` response subscriptions.
 - Fix client keepalive pings stopping for good after the transport stayed idle
