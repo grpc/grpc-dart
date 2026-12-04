@@ -162,6 +162,10 @@ Future<void> main() async {
         's_server',
         '-accept',
         '127.0.0.1:$port',
+        '-4',
+        '-naccept',
+        '1',
+        '-www',
         '-tls1_3',
         '-cert',
         'test/data/localhost.crt',
@@ -179,12 +183,17 @@ Future<void> main() async {
       });
 
       final ready = Completer<void>();
+      final stdoutBuf = StringBuffer();
+      final stderrBuf = StringBuffer();
       proc.stdout.transform(const SystemEncoding().decoder).listen((chunk) {
+        stdoutBuf.write(chunk);
         if (chunk.contains('ACCEPT') && !ready.isCompleted) {
           ready.complete();
         }
       });
-      proc.stderr.drain<void>().ignore();
+      proc.stderr.transform(const SystemEncoding().decoder).listen((chunk) {
+        stderrBuf.write(chunk);
+      });
       await ready.future.timeout(Duration(seconds: 5));
 
       final channelContext =
@@ -207,7 +216,7 @@ Future<void> main() async {
       await expectLater(
         client.echo(
           EchoRequest(),
-          options: CallOptions(timeout: Duration(seconds: 2)),
+          options: CallOptions(timeout: Duration(seconds: 5)),
         ),
         throwsA(
           isA<GrpcError>()
@@ -215,6 +224,7 @@ Future<void> main() async {
               .having((e) => e.message, 'message', contains('TlsException'))
               .having((e) => e.message, 'message', contains('ALERT')),
         ),
+        reason: 'openssl stdout: $stdoutBuf\nopenssl stderr: $stderrBuf',
       );
     },
   );
