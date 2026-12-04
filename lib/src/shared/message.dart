@@ -24,7 +24,12 @@ abstract class GrpcMessage {}
 
 class GrpcMetadata extends GrpcMessage {
   final Map<String, String> metadata;
-  GrpcMetadata(this.metadata);
+
+  /// Whether this metadata frame terminated the underlying transport stream
+  /// (for example, an HTTP/2 HEADERS frame with `END_STREAM` set).
+  final bool endStream;
+
+  GrpcMetadata(this.metadata, {this.endStream = false});
 
   @override
   String toString() => 'gRPC Metadata ($metadata)';

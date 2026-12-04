@@ -34,22 +34,32 @@ void main() {
   });
 
   test('WebCallOptions mergeWith CallOptions returns WebCallOptions', () {
+    const policy1 = RetryPolicy(maxAttempts: 3);
+    const policy2 = RetryPolicy(maxAttempts: 5);
     final options1 = WebCallOptions(
       bypassCorsPreflight: true,
       withCredentials: true,
+      retryPolicy: policy1,
     );
     final metadata = {'test': '42'};
-    final options2 = CallOptions(metadata: metadata);
+    final options2 = CallOptions(metadata: metadata, retryPolicy: policy2);
     final mergedOptions1 = options1.mergedWith(options2) as WebCallOptions;
     final mergedOptions2 = options2.mergedWith(options1) as WebCallOptions;
 
     expect(mergedOptions1.metadata, metadata);
     expect(mergedOptions1.bypassCorsPreflight, true);
     expect(mergedOptions1.withCredentials, true);
+    expect(mergedOptions1.retryPolicy, policy2);
 
     expect(mergedOptions2.metadata, metadata);
     expect(mergedOptions2.bypassCorsPreflight, true);
     expect(mergedOptions2.withCredentials, true);
+    expect(mergedOptions2.retryPolicy, policy1);
+
+    final preserved =
+        CallOptions(retryPolicy: policy2).mergedWith(WebCallOptions())
+            as WebCallOptions;
+    expect(preserved.retryPolicy, policy2);
   });
 
   test('Cancelling a call correctly complete headers future', () async {
