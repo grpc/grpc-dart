@@ -1,5 +1,9 @@
-## 5.2.2-wip
+## 5.3.0-wip
 
+- Add opt-in automatic retry support for gRPC calls per gRFC A6 via
+  `RetryPolicy` and `CallOptions.retryPolicy` (available on both `grpc.dart` and
+  `grpc_web.dart`, disabled by default)
+  ([#365](https://github.com/grpc/grpc-dart/issues/365)).
 - Fix client keepalive pings stopping for good after the transport stayed idle
   longer than the remaining ping delay. The ping timer that fired while idle is
   now dropped, so a new ping is scheduled when the transport goes active again

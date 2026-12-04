@@ -23,6 +23,7 @@ import '../shared/status.dart';
 import 'common.dart';
 import 'connection.dart';
 import 'method.dart';
+import 'retry.dart';
 import 'transport/transport.dart';
 
 const _reservedHeaders = [
@@ -54,30 +55,39 @@ class CallOptions {
   final List<MetadataProvider> metadataProviders;
   final Codec? compression;
 
+  /// Optional policy for automatic retries per gRFC A6.
+  ///
+  /// When `null` (the default), automatic retries are disabled.
+  final RetryPolicy? retryPolicy;
+
   CallOptions._(
     this.metadata,
     this.timeout,
     this.metadataProviders,
-    this.compression,
-  );
+    this.compression, [
+    this.retryPolicy,
+  ]);
 
   /// Creates a [CallOptions] object.
   ///
-  /// [CallOptions] can specify static [metadata], set the [timeout], and
-  /// configure per-RPC metadata [providers]. The metadata [providers] are
-  /// invoked in order for every RPC, and can modify the outgoing metadata
+  /// [CallOptions] can specify static [metadata], set the [timeout], configure
+  /// per-RPC metadata [providers], set request [compression], and opt into
+  /// automatic retries with [retryPolicy]. The metadata [providers] are invoked
+  /// in order for every RPC attempt, and can modify the outgoing metadata
   /// (including metadata provided by previous providers).
   factory CallOptions({
     Map<String, String>? metadata,
     Duration? timeout,
     List<MetadataProvider>? providers,
     Codec? compression,
+    RetryPolicy? retryPolicy,
   }) {
     return CallOptions._(
       Map.unmodifiable(metadata ?? {}),
       timeout,
       List.unmodifiable(providers ?? []),
       compression,
+      retryPolicy,
     );
   }
 
@@ -87,20 +97,30 @@ class CallOptions {
   CallOptions mergedWith(CallOptions? other) {
     if (other == null) return this;
 
-    if (other is WebCallOptions) {
-      return other.mergedWith(this);
-    }
-
     final mergedMetadata = Map.of(metadata)..addAll(other.metadata);
     final mergedTimeout = other.timeout ?? timeout;
     final mergedProviders = List.of(metadataProviders)
       ..addAll(other.metadataProviders);
     final mergedCompression = other.compression ?? compression;
+    final mergedRetryPolicy = other.retryPolicy ?? retryPolicy;
+
+    if (other is WebCallOptions) {
+      return WebCallOptions._(
+        Map.unmodifiable(mergedMetadata),
+        mergedTimeout,
+        List.unmodifiable(mergedProviders),
+        bypassCorsPreflight: other.bypassCorsPreflight,
+        withCredentials: other.withCredentials,
+        retryPolicy: mergedRetryPolicy,
+      );
+    }
+
     return CallOptions._(
       Map.unmodifiable(mergedMetadata),
       mergedTimeout,
       List.unmodifiable(mergedProviders),
       mergedCompression,
+      mergedRetryPolicy,
     );
   }
 }
@@ -131,19 +151,22 @@ class WebCallOptions extends CallOptions {
     List<MetadataProvider> metadataProviders, {
     this.bypassCorsPreflight,
     this.withCredentials,
-  }) : super._(metadata, timeout, metadataProviders, null);
+    RetryPolicy? retryPolicy,
+  }) : super._(metadata, timeout, metadataProviders, null, retryPolicy);
 
   /// Creates a [WebCallOptions] object.
   ///
   /// [WebCallOptions] can specify static [metadata], [timeout],
-  /// metadata [providers] of [CallOptions], [bypassCorsPreflight] and
-  /// [withCredentials] for CORS request.
+  /// metadata [providers] of [CallOptions], [bypassCorsPreflight],
+  /// [withCredentials] for CORS request, and [retryPolicy] for automatic
+  /// retries.
   factory WebCallOptions({
     Map<String, String>? metadata,
     Duration? timeout,
     List<MetadataProvider>? providers,
     bool? bypassCorsPreflight,
     bool? withCredentials,
+    RetryPolicy? retryPolicy,
   }) {
     return WebCallOptions._(
       Map.unmodifiable(metadata ?? {}),
@@ -151,6 +174,7 @@ class WebCallOptions extends CallOptions {
       List.unmodifiable(providers ?? []),
       bypassCorsPreflight: bypassCorsPreflight ?? false,
       withCredentials: withCredentials ?? false,
+      retryPolicy: retryPolicy,
     );
   }
 
@@ -162,6 +186,7 @@ class WebCallOptions extends CallOptions {
     final mergedTimeout = other.timeout ?? timeout;
     final mergedProviders = List.of(metadataProviders)
       ..addAll(other.metadataProviders);
+    final mergedRetryPolicy = other.retryPolicy ?? retryPolicy;
 
     if (other is! WebCallOptions) {
       return WebCallOptions._(
@@ -170,6 +195,7 @@ class WebCallOptions extends CallOptions {
         List.unmodifiable(mergedProviders),
         bypassCorsPreflight: bypassCorsPreflight,
         withCredentials: withCredentials,
+        retryPolicy: mergedRetryPolicy,
       );
     }
 
@@ -182,8 +208,43 @@ class WebCallOptions extends CallOptions {
       List.unmodifiable(mergedProviders),
       bypassCorsPreflight: mergedBypassCorsPreflight,
       withCredentials: mergedWithCredentials,
+      retryPolicy: mergedRetryPolicy,
     );
   }
+}
+
+/// Internal helper that creates per-attempt [CallOptions] preserving
+/// [WebCallOptions] properties and clearing [CallOptions.retryPolicy].
+CallOptions copyCallOptionsForAttempt(
+  CallOptions options, {
+  required Map<String, String> metadata,
+  required Duration? timeout,
+}) {
+  final unmodifiableMetadata = Map<String, String>.unmodifiable(metadata);
+  if (options is WebCallOptions) {
+    return WebCallOptions._(
+      unmodifiableMetadata,
+      timeout,
+      options.metadataProviders,
+      bypassCorsPreflight: options.bypassCorsPreflight,
+      withCredentials: options.withCredentials,
+    );
+  }
+  return CallOptions._(
+    unmodifiableMetadata,
+    timeout,
+    options.metadataProviders,
+    options.compression,
+  );
+}
+
+/// Internal helper used by retry orchestration to observe non-Trailers-Only
+/// response headers as soon as they arrive.
+void setOnResponseHeadersCallback(
+  ClientCall call,
+  void Function(Map<String, String> headers) callback,
+) {
+  call._onResponseHeaders = callback;
 }
 
 /// An active call to a gRPC endpoint.
@@ -195,6 +256,7 @@ class ClientCall<Q, R> implements Response {
   final _headers = Completer<Map<String, String>>();
   final _trailers = Completer<Map<String, String>>();
   bool _hasReceivedResponses = false;
+  void Function(Map<String, String> headers)? _onResponseHeaders;
 
   late Map<String, String> _headerMetadata;
 
@@ -411,6 +473,11 @@ class ClientCall<Q, R> implements Response {
           'Metadata received',
           arguments: {'headers': _headerMetadata.toString()},
         );
+        final isTrailersOnly =
+            data.endStream || _headerMetadata.containsKey('grpc-status');
+        if (!isTrailersOnly) {
+          _onResponseHeaders?.call(_headerMetadata);
+        }
         _headers.complete(_headerMetadata);
         return;
       }

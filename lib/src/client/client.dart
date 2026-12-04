@@ -18,6 +18,7 @@ import 'channel.dart';
 import 'common.dart';
 import 'interceptor.dart';
 import 'method.dart';
+import 'retry.dart';
 
 /// Base class for client stubs.
 class Client {
@@ -44,7 +45,18 @@ regenerate these stubs using  protobuf compiler plugin version 19.2.0 or newer.
     Stream<Q> requests, {
     CallOptions? options,
   }) {
-    return _channel.createCall(method, requests, _options.mergedWith(options));
+    final mergedOptions = _options.mergedWith(options);
+    final retryPolicy = mergedOptions.retryPolicy;
+    if (retryPolicy != null && retryPolicy.isEnabled) {
+      return createRetryingStreamingCall<Q, R>(
+        _channel,
+        method,
+        requests,
+        mergedOptions,
+        retryPolicy,
+      );
+    }
+    return _channel.createCall(method, requests, mergedOptions);
   }
 
   ResponseFuture<R> $createUnaryCall<Q, R>(
@@ -52,9 +64,19 @@ regenerate these stubs using  protobuf compiler plugin version 19.2.0 or newer.
     Q request, {
     CallOptions? options,
   }) {
-    var invoker = (method, request, options) => ResponseFuture<R>(
-      _channel.createCall<Q, R>(method, Stream.value(request), options),
-    );
+    var invoker = (method, request, options) {
+      final retryPolicy = options.retryPolicy;
+      final call = retryPolicy != null && retryPolicy.isEnabled
+          ? createRetryingUnaryCall<Q, R>(
+              _channel,
+              method,
+              request,
+              options,
+              retryPolicy,
+            )
+          : _channel.createCall<Q, R>(method, Stream.value(request), options);
+      return ResponseFuture<R>(call);
+    };
 
     for (final interceptor in _interceptors.reversed) {
       final delegate = invoker;
@@ -70,8 +92,19 @@ regenerate these stubs using  protobuf compiler plugin version 19.2.0 or newer.
     Stream<Q> requests, {
     CallOptions? options,
   }) {
-    var invoker = (method, requests, options) =>
-        ResponseStream<R>(_channel.createCall<Q, R>(method, requests, options));
+    var invoker = (method, requests, options) {
+      final retryPolicy = options.retryPolicy;
+      final call = retryPolicy != null && retryPolicy.isEnabled
+          ? createRetryingStreamingCall<Q, R>(
+              _channel,
+              method,
+              requests,
+              options,
+              retryPolicy,
+            )
+          : _channel.createCall<Q, R>(method, requests, options);
+      return ResponseStream<R>(call);
+    };
 
     for (final interceptor in _interceptors.reversed) {
       final delegate = invoker;

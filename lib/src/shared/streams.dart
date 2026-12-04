@@ -154,7 +154,7 @@ class _GrpcMessageConversionSink
       }
       _headersReceived = true;
     }
-    _out.add(GrpcMetadata(headers));
+    _out.add(GrpcMetadata(headers, endStream: chunk.endStream));
   }
 
   @override
