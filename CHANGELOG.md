@@ -1,5 +1,10 @@
 ## 5.2.2-wip
 
+- Delegate `applicationDefaultCredentialsAuthenticator` to
+  `package:googleapis_auth`'s `clientViaApplicationDefaultCredentials` so
+  impersonated service account and external account (Workload Identity
+  Federation) credentials are supported
+  ([#870](https://github.com/grpc/grpc-dart/issues/870)).
 - Fix `StateError` crashes on abnormally closed HTTP/2 streams and cancelled or
   completed `ClientCall` response subscriptions.
 - Fix client keepalive pings stopping for good after the transport stayed idle

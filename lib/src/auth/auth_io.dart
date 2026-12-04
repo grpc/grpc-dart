@@ -14,10 +14,10 @@
 // limitations under the License.
 
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:googleapis_auth/auth_io.dart' as auth;
 import 'package:http/http.dart' as http;
+import 'package:meta/meta.dart';
 
 import 'auth.dart';
 
@@ -63,23 +63,116 @@ class ServiceAccountAuthenticator extends HttpBasedAuthenticator {
   );
 }
 
-class _CredentialsRefreshingAuthenticator extends HttpBasedAuthenticator {
-  final auth.ClientId _clientId;
-  auth.AccessCredentials _accessCredentials;
-  final String? _quotaProject;
+typedef _AdcClientFactory =
+    Future<auth.AutoRefreshingAuthClient> Function({
+      required List<String> scopes,
+      http.Client? baseClient,
+    });
 
-  _CredentialsRefreshingAuthenticator(
-    this._clientId,
-    this._accessCredentials,
+/// Intercepts a synthetic probe request sent through an
+/// [auth.AutoRefreshingAuthClient] to discover the `X-Goog-User-Project`
+/// header configured by `package:googleapis_auth` without making a network
+/// request.
+class _QuotaProjectCapturingClient extends http.BaseClient {
+  static final _probeUri = Uri.parse('https://grpc-adc-probe.invalid/');
+
+  final http.Client _inner;
+  String? quotaProject;
+
+  _QuotaProjectCapturingClient(this._inner);
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    if (request.url == _probeUri) {
+      quotaProject =
+          request.headers['X-Goog-User-Project'] ??
+          request.headers['x-goog-user-project'];
+      return Future.value(http.StreamedResponse(const Stream.empty(), 200));
+    }
+    return _inner.send(request);
+  }
+}
+
+class _ApplicationDefaultCredentialsAuthenticator
+    extends HttpBasedAuthenticator {
+  final List<String> _scopes;
+  final _AdcClientFactory _clientFactory;
+  auth.AccessCredentials? _initialCredentials;
+  String? _quotaProject;
+
+  _ApplicationDefaultCredentialsAuthenticator._(
+    this._scopes,
+    this._clientFactory,
+    this._initialCredentials,
     this._quotaProject,
   );
 
+  static Future<_ApplicationDefaultCredentialsAuthenticator> create(
+    List<String> scopes, {
+    _AdcClientFactory clientFactory =
+        auth.clientViaApplicationDefaultCredentials,
+  }) async {
+    final copiedScopes = List<String>.unmodifiable(scopes);
+    final client = http.Client();
+    try {
+      final result = await _fetchCredentials(
+        copiedScopes,
+        client,
+        clientFactory,
+      );
+      return _ApplicationDefaultCredentialsAuthenticator._(
+        copiedScopes,
+        clientFactory,
+        result.credentials,
+        result.probed ? result.quotaProject : null,
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  static Future<
+    ({auth.AccessCredentials credentials, String? quotaProject, bool probed})
+  >
+  _fetchCredentials(
+    List<String> scopes,
+    http.Client client,
+    _AdcClientFactory clientFactory,
+  ) async {
+    final captureClient = _QuotaProjectCapturingClient(client);
+    final authClient = await clientFactory(
+      scopes: scopes,
+      baseClient: captureClient,
+    );
+    try {
+      final credentials = authClient.credentials;
+      var probed = false;
+      if (!credentials.accessToken.hasExpired) {
+        final response = await authClient.send(
+          http.Request('GET', _QuotaProjectCapturingClient._probeUri),
+        );
+        await response.stream.drain<void>();
+        probed = true;
+      }
+      return (
+        credentials: credentials,
+        quotaProject: captureClient.quotaProject,
+        probed: probed,
+      );
+    } finally {
+      authClient.close();
+    }
+  }
+
   @override
   Future<void> authenticate(Map<String, String> metadata, String uri) async {
-    await super.authenticate(metadata, uri);
+    // OAuth2 ADC tokens are scoped by `_scopes`, not the target gRPC URI.
+    // Pass a constant URI so calling multiple services with the same
+    // authenticator does not trigger redundant refreshes in BaseAuthenticator.
+    await super.authenticate(metadata, '');
     if (_quotaProject != null) {
       // https://cloud.google.com/apis/docs/system-parameters#definitions
-      metadata['X-Goog-User-Project'] = _quotaProject;
+      metadata['X-Goog-User-Project'] = _quotaProject!;
     }
   }
 
@@ -88,20 +181,30 @@ class _CredentialsRefreshingAuthenticator extends HttpBasedAuthenticator {
     http.Client client,
     String uri,
   ) async {
-    _accessCredentials = await auth.refreshCredentials(
-      _clientId,
-      _accessCredentials,
-      client,
-    );
-    return _accessCredentials;
+    final initial = _initialCredentials;
+    if (initial != null) {
+      _initialCredentials = null;
+      if (!initial.accessToken.hasExpired) {
+        return initial;
+      }
+    }
+    final result = await _fetchCredentials(_scopes, client, _clientFactory);
+    if (result.probed) {
+      _quotaProject = result.quotaProject;
+    }
+    return result.credentials;
   }
 }
 
 /// Create an [HttpBasedAuthenticator] using [Application Default Credentials][ADC].
 ///
-/// Looks for credentials in the following order of preference:
+/// Delegates credential discovery and refresh to
+/// [auth.clientViaApplicationDefaultCredentials] from `package:googleapis_auth`,
+/// which looks for credentials in the following order of preference:
 ///  1. A JSON file whose path is specified by `GOOGLE_APPLICATION_CREDENTIALS`,
-///     this file typically contains [exported service account keys][svc-keys].
+///     such as [exported service account keys][svc-keys], authorized user
+///     credentials, impersonated service account credentials, or external
+///     account (Workload Identity Federation) credentials.
 ///  2. A JSON file created by [`gcloud auth application-default login`][gcloud-login]
 ///     in a well-known location (`%APPDATA%/gcloud/application_default_credentials.json`
 ///     on Windows and `$HOME/.config/gcloud/application_default_credentials.json` on Linux/Mac).
@@ -114,82 +217,18 @@ class _CredentialsRefreshingAuthenticator extends HttpBasedAuthenticator {
 /// [ADC]: https://cloud.google.com/docs/authentication/production
 Future<HttpBasedAuthenticator> applicationDefaultCredentialsAuthenticator(
   List<String> scopes,
-) async {
-  File? credFile;
-  String? fileSource;
-  // If env var specifies a file to load credentials from we'll do that.
-  final credsEnv = Platform.environment['GOOGLE_APPLICATION_CREDENTIALS'];
-  if (credsEnv != null && credsEnv.isNotEmpty) {
-    // If env var is specified and not empty, we always try to load, even if
-    // the file doesn't exist.
-    credFile = File(credsEnv);
-    fileSource = 'GOOGLE_APPLICATION_CREDENTIALS';
-  }
+) => _ApplicationDefaultCredentialsAuthenticator.create(scopes);
 
-  // Attempt to use file created by `gcloud auth application-default login`
-  File gcloudAdcFile;
-  if (Platform.isWindows) {
-    gcloudAdcFile = File.fromUri(
-      Uri.directory(
-        Platform.environment['APPDATA']!,
-      ).resolve('gcloud/application_default_credentials.json'),
-    );
-  } else {
-    gcloudAdcFile = File.fromUri(
-      Uri.directory(
-        Platform.environment['HOME']!,
-      ).resolve('.config/gcloud/application_default_credentials.json'),
-    );
-  }
-  // Only try to load from gcloudAdcFile if it exists.
-  if (credFile == null && await gcloudAdcFile.exists()) {
-    credFile = gcloudAdcFile;
-    fileSource = '`gcloud auth application-default login`';
-  }
-
-  // Attempt to load form credFile, if detected
-  if (credFile != null) {
-    Object? credentials;
-    try {
-      credentials = json.decode(await credFile.readAsString());
-    } on IOException {
-      throw Exception('Failed to read credentials file from $fileSource');
-    } on FormatException {
-      throw Exception(
-        'Failed to parse JSON from credentials file from $fileSource',
-      );
-    }
-
-    if (credentials is Map && credentials['type'] == 'authorized_user') {
-      final clientId = auth.ClientId(
-        credentials['client_id'],
-        credentials['client_secret'],
-      );
-
-      final client = http.Client();
-      try {
-        final accessCreds = await auth.refreshCredentials(
-          clientId,
-          auth.AccessCredentials(
-            // Hack: Create empty credentials that have expired.
-            auth.AccessToken('Bearer', '', DateTime(0).toUtc()),
-            credentials['refresh_token'],
-            scopes,
-          ),
-          client,
-        );
-        return _CredentialsRefreshingAuthenticator(
-          clientId,
-          accessCreds,
-          credentials['quota_project_id'],
-        );
-      } finally {
-        client.close();
-      }
-    }
-
-    return ServiceAccountAuthenticator(json.encode(credentials), scopes);
-  }
-
-  return ComputeEngineAuthenticator();
-}
+@visibleForTesting
+Future<HttpBasedAuthenticator>
+applicationDefaultCredentialsAuthenticatorForTesting(
+  List<String> scopes, {
+  required Future<auth.AutoRefreshingAuthClient> Function({
+    required List<String> scopes,
+    http.Client? baseClient,
+  })
+  clientFactory,
+}) => _ApplicationDefaultCredentialsAuthenticator.create(
+  scopes,
+  clientFactory: clientFactory,
+);
