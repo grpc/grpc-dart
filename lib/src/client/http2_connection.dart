@@ -381,7 +381,7 @@ class SocketTransportConnector implements ClientTransportConnector {
   @override
   Future<ClientTransportConnection> connect() async {
     final securityContext = _options.credentials.securityContext;
-    var incoming = await connectImpl(proxy);
+    final incoming = await connectImpl(proxy);
 
     // Don't wait for io buffers to fill up before sending requests.
     if (socket.address.type != InternetAddressType.unix) {
@@ -390,7 +390,7 @@ class SocketTransportConnector implements ClientTransportConnector {
     if (securityContext != null) {
       // Todo(sigurdm): We want to pass supportedProtocols: ['h2'].
       // http://dartbug.com/37950
-      socket = await SecureSocket.secure(
+      final secureSocket = await SecureSocket.secure(
         socket,
         // This is not really the host, but the authority to verify the TLC
         // connection against.
@@ -400,7 +400,64 @@ class SocketTransportConnector implements ClientTransportConnector {
         context: securityContext,
         onBadCertificate: _validateBadCertificate,
       );
-      incoming = socket;
+      socket = secureSocket;
+      // Suppress unhandled async errors on `done` if a post-handshake TLS 1.3
+      // alert fails the socket before `connectTransport()` subscribes to it.
+      secureSocket.done.ignore();
+
+      // In TLS 1.3, the server validates client certificates after the client
+      // finishes its handshake, so rejections arrive as a fatal alert on the
+      // first read. Create the HTTP/2 transport first so the client preface
+      // and SETTINGS are sent (avoiding deadlocks with servers that wait for
+      // the preface), then wait for the first read event so any TLS alert
+      // surfaces as a connection error instead of being dropped by
+      // package:http2.
+      final firstRead = Completer<void>();
+      final guarded = StreamTransformer<List<int>, List<int>>.fromHandlers(
+        handleData: (data, sink) {
+          if (data.isNotEmpty && !firstRead.isCompleted) {
+            firstRead.complete();
+          }
+          sink.add(data);
+        },
+        handleError: (error, stackTrace, sink) {
+          if (!firstRead.isCompleted) {
+            firstRead.completeError(error, stackTrace);
+          }
+          sink.addError(error, stackTrace);
+        },
+        handleDone: (sink) {
+          if (!firstRead.isCompleted) {
+            firstRead.completeError(
+              const SocketException(
+                'Connection closed before receiving server preface.',
+              ),
+            );
+          }
+          sink.close();
+        },
+      ).bind(secureSocket);
+
+      final transport = ClientTransportConnection.viaStreams(
+        guarded,
+        secureSocket,
+      );
+      try {
+        final timeout = _options.connectTimeout;
+        if (timeout != null) {
+          await firstRead.future.timeout(timeout);
+        } else {
+          await firstRead.future;
+        }
+      } catch (_) {
+        if (!firstRead.isCompleted) {
+          firstRead.complete();
+        }
+        transport.terminate().ignore();
+        secureSocket.destroy();
+        rethrow;
+      }
+      return transport;
     }
     return ClientTransportConnection.viaStreams(incoming, socket);
   }
