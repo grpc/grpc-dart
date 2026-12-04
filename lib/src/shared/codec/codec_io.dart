@@ -14,7 +14,9 @@
 // limitations under the License.
 
 import 'dart:io';
+import 'dart:typed_data';
 
+import '../status.dart';
 import 'codec_all.dart';
 
 /// A gzip compressor and decompressor.
@@ -33,4 +35,53 @@ class GzipCodec implements Codec {
   List<int> decompress(List<int> data) {
     return gzip.decode(data);
   }
+}
+
+/// Decompresses [data] using [codec], throwing [GrpcError.resourceExhausted]
+/// if [maxLength] is non-null and the decompressed output exceeds [maxLength].
+///
+/// For [GzipCodec], decompression streams incrementally through [gzip.decoder]
+/// so oversized compressed payloads (such as decompression bombs) are aborted
+/// before buffering the entire decompressed payload in memory.
+List<int> decompressMessage(Codec codec, List<int> data, int? maxLength) {
+  if (maxLength == null) {
+    return codec.decompress(data);
+  }
+  if (codec.runtimeType == GzipCodec) {
+    final sink = _BoundedByteSink(maxLength);
+    final inputSink = gzip.decoder.startChunkedConversion(sink);
+    inputSink.add(data);
+    inputSink.close();
+    return sink.takeBytes();
+  }
+  final decompressed = codec.decompress(data);
+  if (decompressed.length > maxLength) {
+    throw GrpcError.resourceExhausted(
+      'Received message larger than max (${decompressed.length} vs. $maxLength)',
+    );
+  }
+  return decompressed;
+}
+
+class _BoundedByteSink implements Sink<List<int>> {
+  final int _maxLength;
+  final BytesBuilder _builder = BytesBuilder(copy: false);
+
+  _BoundedByteSink(this._maxLength);
+
+  @override
+  void add(List<int> chunk) {
+    final newLength = _builder.length + chunk.length;
+    if (newLength > _maxLength) {
+      throw GrpcError.resourceExhausted(
+        'Received message larger than max ($newLength vs. $_maxLength)',
+      );
+    }
+    _builder.add(chunk);
+  }
+
+  @override
+  void close() {}
+
+  Uint8List takeBytes() => _builder.takeBytes();
 }

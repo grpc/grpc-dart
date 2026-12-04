@@ -54,30 +54,61 @@ class CallOptions {
   final List<MetadataProvider> metadataProviders;
   final Codec? compression;
 
+  /// The maximum size in bytes of a single received message for this RPC,
+  /// overriding [ChannelOptions.maxReceiveMessageLength] if non-null.
+  ///
+  /// If `null`, falls back to the channel's configured limit (unlimited by
+  /// default). Must be non-negative if specified.
+  final int? maxReceiveMessageLength;
+
+  /// The maximum size in bytes of a single sent message for this RPC,
+  /// overriding [ChannelOptions.maxSendMessageLength] if non-null.
+  ///
+  /// Checked against the serialized message payload before compression.
+  /// If `null`, falls back to the channel's configured limit (unlimited by
+  /// default). Must be non-negative if specified.
+  final int? maxSendMessageLength;
+
   CallOptions._(
     this.metadata,
     this.timeout,
     this.metadataProviders,
     this.compression,
+    this.maxReceiveMessageLength,
+    this.maxSendMessageLength,
   );
 
   /// Creates a [CallOptions] object.
   ///
-  /// [CallOptions] can specify static [metadata], set the [timeout], and
-  /// configure per-RPC metadata [providers]. The metadata [providers] are
-  /// invoked in order for every RPC, and can modify the outgoing metadata
-  /// (including metadata provided by previous providers).
+  /// [CallOptions] can specify static [metadata], set the [timeout], configure
+  /// per-RPC metadata [providers], set [compression], and override
+  /// [maxReceiveMessageLength] and [maxSendMessageLength]. The metadata
+  /// [providers] are invoked in order for every RPC, and can modify the
+  /// outgoing metadata (including metadata provided by previous providers).
   factory CallOptions({
     Map<String, String>? metadata,
     Duration? timeout,
     List<MetadataProvider>? providers,
     Codec? compression,
+    int? maxReceiveMessageLength,
+    int? maxSendMessageLength,
   }) {
+    if (maxReceiveMessageLength != null) {
+      RangeError.checkNotNegative(
+        maxReceiveMessageLength,
+        'maxReceiveMessageLength',
+      );
+    }
+    if (maxSendMessageLength != null) {
+      RangeError.checkNotNegative(maxSendMessageLength, 'maxSendMessageLength');
+    }
     return CallOptions._(
       Map.unmodifiable(metadata ?? {}),
       timeout,
       List.unmodifiable(providers ?? []),
       compression,
+      maxReceiveMessageLength,
+      maxSendMessageLength,
     );
   }
 
@@ -87,20 +118,36 @@ class CallOptions {
   CallOptions mergedWith(CallOptions? other) {
     if (other == null) return this;
 
-    if (other is WebCallOptions) {
-      return other.mergedWith(this);
-    }
-
     final mergedMetadata = Map.of(metadata)..addAll(other.metadata);
     final mergedTimeout = other.timeout ?? timeout;
     final mergedProviders = List.of(metadataProviders)
       ..addAll(other.metadataProviders);
     final mergedCompression = other.compression ?? compression;
+    final mergedMaxReceiveMessageLength =
+        other.maxReceiveMessageLength ?? maxReceiveMessageLength;
+    final mergedMaxSendMessageLength =
+        other.maxSendMessageLength ?? maxSendMessageLength;
+
+    if (other is WebCallOptions) {
+      return WebCallOptions._(
+        Map.unmodifiable(mergedMetadata),
+        mergedTimeout,
+        List.unmodifiable(mergedProviders),
+        compression: mergedCompression,
+        maxReceiveMessageLength: mergedMaxReceiveMessageLength,
+        maxSendMessageLength: mergedMaxSendMessageLength,
+        bypassCorsPreflight: other.bypassCorsPreflight,
+        withCredentials: other.withCredentials,
+      );
+    }
+
     return CallOptions._(
       Map.unmodifiable(mergedMetadata),
       mergedTimeout,
       List.unmodifiable(mergedProviders),
       mergedCompression,
+      mergedMaxReceiveMessageLength,
+      mergedMaxSendMessageLength,
     );
   }
 }
@@ -129,26 +176,50 @@ class WebCallOptions extends CallOptions {
     Map<String, String> metadata,
     Duration? timeout,
     List<MetadataProvider> metadataProviders, {
+    Codec? compression,
+    int? maxReceiveMessageLength,
+    int? maxSendMessageLength,
     this.bypassCorsPreflight,
     this.withCredentials,
-  }) : super._(metadata, timeout, metadataProviders, null);
+  }) : super._(
+         metadata,
+         timeout,
+         metadataProviders,
+         compression,
+         maxReceiveMessageLength,
+         maxSendMessageLength,
+       );
 
   /// Creates a [WebCallOptions] object.
   ///
   /// [WebCallOptions] can specify static [metadata], [timeout],
-  /// metadata [providers] of [CallOptions], [bypassCorsPreflight] and
-  /// [withCredentials] for CORS request.
+  /// metadata [providers] of [CallOptions], [bypassCorsPreflight],
+  /// [withCredentials] for CORS request, [maxReceiveMessageLength], and
+  /// [maxSendMessageLength].
   factory WebCallOptions({
     Map<String, String>? metadata,
     Duration? timeout,
     List<MetadataProvider>? providers,
     bool? bypassCorsPreflight,
     bool? withCredentials,
+    int? maxReceiveMessageLength,
+    int? maxSendMessageLength,
   }) {
+    if (maxReceiveMessageLength != null) {
+      RangeError.checkNotNegative(
+        maxReceiveMessageLength,
+        'maxReceiveMessageLength',
+      );
+    }
+    if (maxSendMessageLength != null) {
+      RangeError.checkNotNegative(maxSendMessageLength, 'maxSendMessageLength');
+    }
     return WebCallOptions._(
       Map.unmodifiable(metadata ?? {}),
       timeout,
       List.unmodifiable(providers ?? []),
+      maxReceiveMessageLength: maxReceiveMessageLength,
+      maxSendMessageLength: maxSendMessageLength,
       bypassCorsPreflight: bypassCorsPreflight ?? false,
       withCredentials: withCredentials ?? false,
     );
@@ -162,12 +233,20 @@ class WebCallOptions extends CallOptions {
     final mergedTimeout = other.timeout ?? timeout;
     final mergedProviders = List.of(metadataProviders)
       ..addAll(other.metadataProviders);
+    final mergedCompression = other.compression ?? compression;
+    final mergedMaxReceiveMessageLength =
+        other.maxReceiveMessageLength ?? maxReceiveMessageLength;
+    final mergedMaxSendMessageLength =
+        other.maxSendMessageLength ?? maxSendMessageLength;
 
     if (other is! WebCallOptions) {
       return WebCallOptions._(
         Map.unmodifiable(mergedMetadata),
         mergedTimeout,
         List.unmodifiable(mergedProviders),
+        compression: mergedCompression,
+        maxReceiveMessageLength: mergedMaxReceiveMessageLength,
+        maxSendMessageLength: mergedMaxSendMessageLength,
         bypassCorsPreflight: bypassCorsPreflight,
         withCredentials: withCredentials,
       );
@@ -180,6 +259,9 @@ class WebCallOptions extends CallOptions {
       Map.unmodifiable(mergedMetadata),
       mergedTimeout,
       List.unmodifiable(mergedProviders),
+      compression: mergedCompression,
+      maxReceiveMessageLength: mergedMaxReceiveMessageLength,
+      maxSendMessageLength: mergedMaxSendMessageLength,
       bypassCorsPreflight: mergedBypassCorsPreflight,
       withCredentials: mergedWithCredentials,
     );
@@ -305,7 +387,14 @@ class ClientCall<Q, R> implements Response {
             arguments: {'data': data.toString()},
           );
           _requestTimeline?.finish();
-          return _method.requestSerializer(data);
+          final bytes = _method.requestSerializer(data);
+          final maxSend = options.maxSendMessageLength;
+          if (maxSend != null && bytes.length > maxSend) {
+            throw GrpcError.resourceExhausted(
+              'Sent message larger than max (${bytes.length} vs. $maxSend)',
+            );
+          }
+          return bytes;
         })
         .handleError(_onRequestError)
         .listen(
@@ -483,7 +572,7 @@ class ClientCall<Q, R> implements Response {
     _responses.close();
     _requestSubscription?.cancel();
     _responseSubscription?.cancel();
-    _stream!.terminate();
+    _stream?.terminate();
   }
 
   Stream<R> get response => _responses.stream;

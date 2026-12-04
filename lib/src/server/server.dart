@@ -94,6 +94,8 @@ class ConnectionServer {
   final CodecRegistry? _codecRegistry;
   final GrpcErrorHandler? _errorHandler;
   final ServerKeepAliveOptions _keepAliveOptions;
+  final int? _maxReceiveMessageLength;
+  final int? _maxSendMessageLength;
 
   @visibleForTesting
   final Map<ServerTransportConnection, List<ServerHandler>> handlers = {};
@@ -101,6 +103,10 @@ class ConnectionServer {
   final _connections = <ServerTransportConnection>[];
 
   /// Create a server for the given [services].
+  ///
+  /// [maxReceiveMessageLength] and [maxSendMessageLength], if non-null, specify
+  /// the maximum size in bytes of a single received or sent message (must be
+  /// non-negative). A `null` value means unlimited.
   ConnectionServer(
     List<Service> services, [
     List<Interceptor> interceptors = const <Interceptor>[],
@@ -108,14 +114,52 @@ class ConnectionServer {
     CodecRegistry? codecRegistry,
     GrpcErrorHandler? errorHandler,
     this._keepAliveOptions = const ServerKeepAliveOptions(),
+    int? maxReceiveMessageLength,
+    int? maxSendMessageLength,
   ]) : _codecRegistry = codecRegistry,
        _interceptors = interceptors,
        _serverInterceptors = serverInterceptors,
-       _errorHandler = errorHandler {
+       _errorHandler = errorHandler,
+       _maxReceiveMessageLength = maxReceiveMessageLength,
+       _maxSendMessageLength = maxSendMessageLength {
+    if (maxReceiveMessageLength != null) {
+      RangeError.checkNotNegative(
+        maxReceiveMessageLength,
+        'maxReceiveMessageLength',
+      );
+    }
+    if (maxSendMessageLength != null) {
+      RangeError.checkNotNegative(maxSendMessageLength, 'maxSendMessageLength');
+    }
     for (final service in services) {
       _services[service.$name] = service;
     }
   }
+
+  /// Create a server for the given [services] with named options.
+  ///
+  /// [maxReceiveMessageLength] and [maxSendMessageLength], if non-null, specify
+  /// the maximum size in bytes of a single received or sent message (must be
+  /// non-negative). A `null` value means unlimited.
+  ConnectionServer.create({
+    required List<Service> services,
+    ServerKeepAliveOptions keepAliveOptions = const ServerKeepAliveOptions(),
+    List<Interceptor> interceptors = const <Interceptor>[],
+    List<ServerInterceptor> serverInterceptors = const <ServerInterceptor>[],
+    CodecRegistry? codecRegistry,
+    GrpcErrorHandler? errorHandler,
+    int? maxReceiveMessageLength,
+    int? maxSendMessageLength,
+  }) : this(
+         services,
+         interceptors,
+         serverInterceptors,
+         codecRegistry,
+         errorHandler,
+         keepAliveOptions,
+         maxReceiveMessageLength,
+         maxSendMessageLength,
+       );
 
   Service? lookupService(String service) => _services[service];
 
@@ -186,6 +230,8 @@ class ConnectionServer {
       remoteAddress: remoteAddress as io_bits.InternetAddress?,
       errorHandler: _errorHandler,
       onDataReceived: onDataReceived,
+      maxReceiveMessageLength: _maxReceiveMessageLength,
+      maxSendMessageLength: _maxSendMessageLength,
     )..handle();
   }
 }
@@ -208,6 +254,10 @@ class Server extends ConnectionServer {
   ]);
 
   /// Create a server for the given [services].
+  ///
+  /// [maxReceiveMessageLength] and [maxSendMessageLength], if non-null, specify
+  /// the maximum size in bytes of a single received or sent message (must be
+  /// non-negative). A `null` value means unlimited.
   Server.create({
     required List<Service> services,
     ServerKeepAliveOptions keepAliveOptions = const ServerKeepAliveOptions(),
@@ -215,6 +265,8 @@ class Server extends ConnectionServer {
     List<ServerInterceptor> serverInterceptors = const <ServerInterceptor>[],
     CodecRegistry? codecRegistry,
     GrpcErrorHandler? errorHandler,
+    int? maxReceiveMessageLength,
+    int? maxSendMessageLength,
   }) : super(
          services,
          interceptors,
@@ -222,6 +274,8 @@ class Server extends ConnectionServer {
          codecRegistry,
          errorHandler,
          keepAliveOptions,
+         maxReceiveMessageLength,
+         maxSendMessageLength,
        );
 
   /// The port that the server is listening on, or `null` if the server is not
@@ -320,19 +374,12 @@ class Server extends ConnectionServer {
     InternetAddress? remoteAddress,
     Sink<void>? onDataReceived,
   }) {
-    return ServerHandler(
+    return super.serveStream_(
       stream: stream,
-      serviceLookup: lookupService,
-      interceptors: _interceptors,
-      serverInterceptors: _serverInterceptors,
-      codecRegistry: _codecRegistry,
-      // ignore: unnecessary_cast
-      clientCertificate: clientCertificate as io_bits.X509Certificate?,
-      // ignore: unnecessary_cast
-      remoteAddress: remoteAddress as io_bits.InternetAddress?,
-      errorHandler: _errorHandler,
+      clientCertificate: clientCertificate,
+      remoteAddress: remoteAddress,
       onDataReceived: onDataReceived,
-    )..handle();
+    );
   }
 
   @Deprecated(

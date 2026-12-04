@@ -42,7 +42,18 @@ class GrpcHttpDecoder extends Converter<StreamMessage, GrpcMessage> {
   /// [true] if this decoder is used for decoding responses.
   final bool forResponse;
 
-  GrpcHttpDecoder({this.forResponse = false});
+  /// The maximum size in bytes of a single received message, or `null` for
+  /// unlimited.
+  final int? maxReceiveMessageLength;
+
+  GrpcHttpDecoder({this.forResponse = false, this.maxReceiveMessageLength}) {
+    if (maxReceiveMessageLength != null) {
+      RangeError.checkNotNegative(
+        maxReceiveMessageLength!,
+        'maxReceiveMessageLength',
+      );
+    }
+  }
 
   @override
   GrpcMessage convert(StreamMessage input) {
@@ -55,7 +66,11 @@ class GrpcHttpDecoder extends Converter<StreamMessage, GrpcMessage> {
 
   @override
   Sink<StreamMessage> startChunkedConversion(Sink<GrpcMessage> sink) {
-    return _GrpcMessageConversionSink(sink, forResponse);
+    return _GrpcMessageConversionSink(
+      sink,
+      forResponse,
+      maxReceiveMessageLength,
+    );
   }
 }
 
@@ -63,6 +78,7 @@ class _GrpcMessageConversionSink
     implements ChunkedConversionSink<StreamMessage> {
   final Sink<GrpcMessage> _out;
   final bool _forResponse;
+  final int? _maxReceiveMessageLength;
 
   final _dataHeader = Uint8List(5);
   Uint8List? _data;
@@ -70,7 +86,11 @@ class _GrpcMessageConversionSink
 
   bool _headersReceived = false;
 
-  _GrpcMessageConversionSink(this._out, this._forResponse);
+  _GrpcMessageConversionSink(
+    this._out,
+    this._forResponse,
+    this._maxReceiveMessageLength,
+  );
 
   void _addData(DataStreamMessage chunk) {
     final chunkData = chunk.bytes;
@@ -93,7 +113,14 @@ class _GrpcMessageConversionSink
         chunkReadOffset += toCopy;
         if (_dataOffset == _dataHeader.lengthInBytes) {
           final dataLength = _dataHeader.buffer.asByteData().getUint32(1);
-          // TODO(jakobr): Sanity check dataLength. Max size?
+          if (_maxReceiveMessageLength != null &&
+              dataLength > _maxReceiveMessageLength) {
+            _dataOffset = 0;
+            throw GrpcError.resourceExhausted(
+              'Received message larger than max '
+              '($dataLength vs. $_maxReceiveMessageLength)',
+            );
+          }
           _data = Uint8List(dataLength);
           _dataOffset = 0;
         }

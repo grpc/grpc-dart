@@ -51,10 +51,30 @@ class XhrTransportStream implements GrpcTransportStream {
     this._request, {
     required ErrorHandler onError,
     required onDone,
+    int? maxReceiveMessageLength,
+    int? maxSendMessageLength,
   }) : _onError = onError,
        _onDone = onDone {
+    if (maxReceiveMessageLength != null) {
+      RangeError.checkNotNegative(
+        maxReceiveMessageLength,
+        'maxReceiveMessageLength',
+      );
+    }
+    if (maxSendMessageLength != null) {
+      RangeError.checkNotNegative(maxSendMessageLength, 'maxSendMessageLength');
+    }
     _outgoingMessages.stream
-        .map(frame)
+        .map((payload) {
+          if (maxSendMessageLength != null &&
+              payload.length > maxSendMessageLength) {
+            throw GrpcError.resourceExhausted(
+              'Sent message larger than max '
+              '(${payload.length} vs. $maxSendMessageLength)',
+            );
+          }
+          return frame(payload);
+        })
         .listen(
           (data) => _request.send(Uint8List.fromList(data).toJS),
           cancelOnError: true,
@@ -100,12 +120,17 @@ class XhrTransportStream implements GrpcTransportStream {
     });
 
     _incomingProcessor.stream
-        .transform(GrpcWebDecoder())
-        .transform(grpcDecompressor())
+        .transform(
+          GrpcWebDecoder(maxReceiveMessageLength: maxReceiveMessageLength),
+        )
+        .transform(
+          grpcDecompressor(maxReceiveMessageLength: maxReceiveMessageLength),
+        )
         .listen(
           _incomingMessages.add,
           onError: _onError,
           onDone: _incomingMessages.close,
+          cancelOnError: true,
         );
   }
 
@@ -324,6 +349,8 @@ class XhrClientConnection implements ClientConnection {
       request,
       onError,
       _removeStream,
+      maxReceiveMessageLength: callOptions?.maxReceiveMessageLength,
+      maxSendMessageLength: callOptions?.maxSendMessageLength,
     );
     _requests.add(transportStream);
     return transportStream;
@@ -332,9 +359,17 @@ class XhrClientConnection implements ClientConnection {
   XhrTransportStream _createXhrTransportStream(
     IXMLHttpRequest request,
     ErrorHandler onError,
-    void Function(XhrTransportStream stream) onDone,
-  ) {
-    return XhrTransportStream(request, onError: onError, onDone: onDone);
+    void Function(XhrTransportStream stream) onDone, {
+    int? maxReceiveMessageLength,
+    int? maxSendMessageLength,
+  }) {
+    return XhrTransportStream(
+      request,
+      onError: onError,
+      onDone: onDone,
+      maxReceiveMessageLength: maxReceiveMessageLength,
+      maxSendMessageLength: maxSendMessageLength,
+    );
   }
 
   void _removeStream(XhrTransportStream stream) {

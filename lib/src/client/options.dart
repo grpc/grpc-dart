@@ -67,6 +67,21 @@ class ChannelOptions {
   final ClientKeepAliveOptions keepAlive;
   final Proxy? proxy;
 
+  /// The maximum size in bytes of a single received message, or `null` for
+  /// unlimited.
+  ///
+  /// Must be non-negative if specified. Can be overridden per RPC via
+  /// [CallOptions.maxReceiveMessageLength].
+  final int? maxReceiveMessageLength;
+
+  /// The maximum size in bytes of a single sent message, or `null` for
+  /// unlimited.
+  ///
+  /// Checked against the serialized message payload before compression.
+  /// Must be non-negative if specified. Can be overridden per RPC via
+  /// [CallOptions.maxSendMessageLength].
+  final int? maxSendMessageLength;
+
   const ChannelOptions({
     this.credentials = const ChannelCredentials.secure(),
     this.idleTimeout = defaultIdleTimeout,
@@ -77,5 +92,15 @@ class ChannelOptions {
     this.codecRegistry,
     this.keepAlive = const ClientKeepAliveOptions(),
     this.proxy,
-  }) : _userAgent = userAgent;
+    this.maxReceiveMessageLength,
+    this.maxSendMessageLength,
+  }) : assert(
+         maxReceiveMessageLength == null || maxReceiveMessageLength >= 0,
+         'maxReceiveMessageLength must be non-negative',
+       ),
+       assert(
+         maxSendMessageLength == null || maxSendMessageLength >= 0,
+         'maxSendMessageLength must be non-negative',
+       ),
+       _userAgent = userAgent;
 }

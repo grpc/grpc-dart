@@ -538,4 +538,67 @@ void main() {
     );
     expect(await queue.hasNext, isFalse);
   });
+
+  test('Enforces maxReceiveMessageLength from CallOptions', () async {
+    final metadata = <String, String>{'content-type': 'application/grpc+proto'};
+    final connection = MockXhrClientConnection();
+    final errorReceived = Completer<Object>();
+
+    connection.makeRequest('test_path', Duration(seconds: 10), metadata, (
+      e,
+      _,
+    ) {
+      if (!errorReceived.isCompleted) errorReceived.complete(e);
+    }, callOptions: CallOptions(maxReceiveMessageLength: 4));
+
+    when(connection.latestRequest.responseHeaders).thenReturn(metadata);
+    when(
+      connection.latestRequest.responseText,
+    ).thenReturn(String.fromCharCodes(frame([1, 2, 3, 4, 5])));
+    when(
+      connection.latestRequest.readyState,
+    ).thenReturnInOrder([XMLHttpRequest.HEADERS_RECEIVED, XMLHttpRequest.DONE]);
+
+    connection.latestRequest.readyStateChangeController.add(
+      readyStateChangeEvent,
+    );
+    connection.latestRequest.progressController.add(progressEvent);
+
+    final error = await errorReceived.future;
+    expect(
+      error,
+      isA<GrpcError>().having(
+        (e) => e.code,
+        'code',
+        StatusCode.resourceExhausted,
+      ),
+    );
+  });
+
+  test('Enforces maxSendMessageLength from CallOptions', () async {
+    final connection = MockXhrClientConnection();
+    final errorReceived = Completer<Object>();
+
+    final stream = connection.makeRequest(
+      'test_path',
+      Duration(seconds: 10),
+      {},
+      (e, _) {
+        if (!errorReceived.isCompleted) errorReceived.complete(e);
+      },
+      callOptions: CallOptions(maxSendMessageLength: 4),
+    );
+
+    stream.outgoingMessages.add([1, 2, 3, 4, 5]);
+    final error = await errorReceived.future;
+    expect(
+      error,
+      isA<GrpcError>().having(
+        (e) => e.code,
+        'code',
+        StatusCode.resourceExhausted,
+      ),
+    );
+    verifyNever(connection.latestRequest.send(any));
+  });
 }

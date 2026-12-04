@@ -20,6 +20,7 @@ import 'package:http2/transport.dart';
 import '../../shared/codec.dart';
 import '../../shared/codec_registry.dart';
 import '../../shared/message.dart';
+import '../../shared/status.dart';
 import '../../shared/streams.dart';
 import 'transport.dart';
 
@@ -37,17 +38,40 @@ class Http2TransportStream extends GrpcTransportStream {
     this._transportStream,
     this._onError,
     CodecRegistry? codecRegistry,
-    Codec? compression,
-  ) : incomingMessages = _transportStream.incomingMessages
-          .transform(GrpcHttpDecoder(forResponse: true))
-          .transform(grpcDecompressor(codecRegistry: codecRegistry)) {
+    Codec? compression, {
+    int? maxReceiveMessageLength,
+    int? maxSendMessageLength,
+  }) : incomingMessages = _transportStream.incomingMessages
+           .transform(
+             GrpcHttpDecoder(
+               forResponse: true,
+               maxReceiveMessageLength: maxReceiveMessageLength,
+             ),
+           )
+           .transform(
+             grpcDecompressor(
+               codecRegistry: codecRegistry,
+               maxReceiveMessageLength: maxReceiveMessageLength,
+             ),
+           ) {
+    if (maxSendMessageLength != null) {
+      RangeError.checkNotNegative(maxSendMessageLength, 'maxSendMessageLength');
+    }
     _outgoingMessages.stream
-        .map((payload) => frame(payload, compression))
+        .map((payload) {
+          if (maxSendMessageLength != null &&
+              payload.length > maxSendMessageLength) {
+            throw GrpcError.resourceExhausted(
+              'Sent message larger than max '
+              '(${payload.length} vs. $maxSendMessageLength)',
+            );
+          }
+          return frame(payload, compression);
+        })
         .map<StreamMessage>((bytes) => DataStreamMessage(bytes))
-        .handleError(_onError)
         .listen(
           _transportStream.outgoingMessages.add,
-          onError: _transportStream.outgoingMessages.addError,
+          onError: _onError,
           onDone: _transportStream.outgoingMessages.close,
           cancelOnError: true,
         );

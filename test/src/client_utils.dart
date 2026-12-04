@@ -82,6 +82,12 @@ class FakeChannelOptions implements ChannelOptions {
 
   @override
   Proxy? get proxy => null;
+
+  @override
+  int? maxReceiveMessageLength;
+
+  @override
+  int? maxSendMessageLength;
 }
 
 class FakeChannel extends ClientChannel {
