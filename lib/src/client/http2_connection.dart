@@ -204,6 +204,11 @@ class Http2ClientConnection implements connection.ClientConnection {
       onRequestFailure,
       options.codecRegistry,
       compressionCodec,
+      maxReceiveMessageLength:
+          callOptions?.maxReceiveMessageLength ??
+          options.maxReceiveMessageLength,
+      maxSendMessageLength:
+          callOptions?.maxSendMessageLength ?? options.maxSendMessageLength,
     );
   }
 

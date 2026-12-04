@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import '../status.dart';
 import 'codec_all.dart';
 
 /// A gzip compressor and decompressor.
@@ -31,4 +32,16 @@ class GzipCodec implements Codec {
   List<int> decompress(List<int> data) {
     throw UnsupportedError('Gzip is not supported for grpc web');
   }
+}
+
+/// Decompresses [data] using [codec], throwing [GrpcError.resourceExhausted]
+/// if [maxLength] is non-null and the decompressed output exceeds [maxLength].
+List<int> decompressMessage(Codec codec, List<int> data, int? maxLength) {
+  final decompressed = codec.decompress(data);
+  if (maxLength != null && decompressed.length > maxLength) {
+    throw GrpcError.resourceExhausted(
+      'Received message larger than max (${decompressed.length} vs. $maxLength)',
+    );
+  }
+  return decompressed;
 }

@@ -40,6 +40,8 @@ class ServerHandler extends ServiceCall {
   final List<ServerInterceptor> _serverInterceptors;
   final CodecRegistry? _codecRegistry;
   final GrpcErrorHandler? _errorHandler;
+  final int? _maxReceiveMessageLength;
+  final int? _maxSendMessageLength;
 
   // ignore: cancel_subscriptions
   StreamSubscription<GrpcMessage>? _incomingSubscription;
@@ -90,6 +92,8 @@ class ServerHandler extends ServiceCall {
     InternetAddress? remoteAddress,
     GrpcErrorHandler? errorHandler,
     this.onDataReceived,
+    int? maxReceiveMessageLength,
+    int? maxSendMessageLength,
   }) : _stream = stream,
        _serviceLookup = serviceLookup,
        _interceptors = interceptors,
@@ -97,7 +101,19 @@ class ServerHandler extends ServiceCall {
        _clientCertificate = clientCertificate,
        _remoteAddress = remoteAddress,
        _errorHandler = errorHandler,
-       _serverInterceptors = serverInterceptors;
+       _serverInterceptors = serverInterceptors,
+       _maxReceiveMessageLength = maxReceiveMessageLength,
+       _maxSendMessageLength = maxSendMessageLength {
+    if (maxReceiveMessageLength != null) {
+      RangeError.checkNotNegative(
+        maxReceiveMessageLength,
+        'maxReceiveMessageLength',
+      );
+    }
+    if (maxSendMessageLength != null) {
+      RangeError.checkNotNegative(maxSendMessageLength, 'maxSendMessageLength');
+    }
+  }
 
   @override
   DateTime? get deadline => _deadline;
@@ -127,8 +143,15 @@ class ServerHandler extends ServiceCall {
     _stream.onTerminated = (_) => cancel();
 
     _incomingSubscription = _stream.incomingMessages
-        .transform(GrpcHttpDecoder())
-        .transform(grpcDecompressor(codecRegistry: _codecRegistry))
+        .transform(
+          GrpcHttpDecoder(maxReceiveMessageLength: _maxReceiveMessageLength),
+        )
+        .transform(
+          grpcDecompressor(
+            codecRegistry: _codecRegistry,
+            maxReceiveMessageLength: _maxReceiveMessageLength,
+          ),
+        )
         .listen(
           _onDataIdle,
           onError: _onError,
@@ -318,6 +341,21 @@ class ServerHandler extends ServiceCall {
   void _onResponse(dynamic response) {
     try {
       final bytes = _descriptor.serialize(response);
+      if (_maxSendMessageLength != null &&
+          bytes.length > _maxSendMessageLength) {
+        final grpcError = GrpcError.resourceExhausted(
+          'Sent message larger than max '
+          '(${bytes.length} vs. $_maxSendMessageLength)',
+        );
+        _sendError(grpcError);
+        if (!_requests!.isClosed) {
+          _requests!
+            ..addError(grpcError)
+            ..close();
+        }
+        _cancelResponseSubscription();
+        return;
+      }
       if (!_headersSent) {
         sendHeaders();
       }
@@ -424,7 +462,20 @@ class ServerHandler extends ServiceCall {
 
   // -- All states, incoming error / stream closed --
 
-  void _onError(Object error) {
+  void _onError(Object error, StackTrace stackTrace) {
+    if (error is GrpcError) {
+      _timeoutTimer?.cancel();
+      if (_customTrailers != null) {
+        _sendError(error, stackTrace);
+      }
+      if (_requests != null && !_requests!.isClosed) {
+        _requests!
+          ..addError(error, stackTrace)
+          ..close();
+      }
+      _incomingSubscription!.cancel();
+      return;
+    }
     // Exception from the incoming stream. Most likely a cancel request from the
     // client, so we treat it as such.
     _timeoutTimer?.cancel();

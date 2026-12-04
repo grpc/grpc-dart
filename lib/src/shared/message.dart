@@ -17,6 +17,9 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'codec.dart';
+import 'codec/codec_io.dart'
+    if (dart.library.js_interop) 'codec/codec_web.dart'
+    show decompressMessage;
 import 'codec_registry.dart';
 import 'status.dart';
 
@@ -80,19 +83,47 @@ List<int> frame(List<int> rawPayload, [Codec? codec]) {
 
 StreamTransformer<GrpcMessage, GrpcMessage> grpcDecompressor({
   CodecRegistry? codecRegistry,
+  int? maxReceiveMessageLength,
 }) {
+  if (maxReceiveMessageLength != null) {
+    RangeError.checkNotNegative(
+      maxReceiveMessageLength,
+      'maxReceiveMessageLength',
+    );
+  }
   Codec? codec;
   return StreamTransformer<GrpcMessage, GrpcMessage>.fromHandlers(
     handleData: (GrpcMessage value, EventSink<GrpcMessage> sink) {
-      if (value is GrpcData && value.isCompressed) {
-        if (codec == null) {
+      if (value is GrpcData) {
+        if (value.isCompressed) {
+          if (codec == null) {
+            sink.addError(
+              GrpcError.unimplemented('Compression mechanism not supported'),
+            );
+            return;
+          }
+          try {
+            final decompressed = decompressMessage(
+              codec!,
+              value.data,
+              maxReceiveMessageLength,
+            );
+            sink.add(GrpcData(decompressed, isCompressed: false));
+          } on GrpcError catch (e, st) {
+            sink.addError(e, st);
+          }
+          return;
+        }
+        if (maxReceiveMessageLength != null &&
+            value.data.length > maxReceiveMessageLength) {
           sink.addError(
-            GrpcError.unimplemented('Compression mechanism not supported'),
+            GrpcError.resourceExhausted(
+              'Received message larger than max '
+              '(${value.data.length} vs. $maxReceiveMessageLength)',
+            ),
           );
           return;
         }
-        sink.add(GrpcData(codec!.decompress(value.data), isCompressed: false));
-        return;
       }
 
       if (value is GrpcMetadata &&

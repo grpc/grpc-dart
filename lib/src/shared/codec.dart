@@ -15,4 +15,5 @@
 
 export 'codec/codec_all.dart';
 export 'codec/codec_io.dart'
-    if (dart.library.js_interop) 'codec/codec_web.dart'; // package:web implementation
+    if (dart.library.js_interop) 'codec/codec_web.dart'
+    show GzipCodec; // package:web implementation
