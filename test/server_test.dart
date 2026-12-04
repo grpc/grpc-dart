@@ -457,6 +457,64 @@ void main() {
         await pumpEventQueue();
       },
     );
+
+    group('when an incoming request error is reported', () {
+      Future<ServiceCall> startCall(String path) {
+        final handlerCall = Completer<ServiceCall>();
+        harness
+          ..service.unaryHandler = (call, request) {
+            handlerCall.complete(call);
+            return request;
+          }
+          ..service.bidirectionalHandler = (call, requests) {
+            handlerCall.complete(call);
+            return requests;
+          }
+          ..sendRequestHeader(path);
+        return handlerCall.future;
+      }
+
+      Future<void> expectCanceledAfter(
+        ServiceCall call,
+        void Function() sendIncoming,
+      ) async {
+        unawaited(harness.fromServer.close());
+        sendIncoming();
+        await pumpEventQueue();
+        expect(call.isCanceled, isTrue);
+
+        harness.sendData(dummyValue);
+        await pumpEventQueue();
+      }
+
+      test('for an unexpected header frame', () async {
+        final call = await startCall('/Test/Unary');
+        await expectCanceledAfter(
+          call,
+          () => harness.toServer.add(HeadersStreamMessage([])),
+        );
+      });
+
+      test('for too many requests', () async {
+        final call = await startCall('/Test/Unary');
+        harness.sendData(dummyValue);
+        await pumpEventQueue();
+        await expectCanceledAfter(call, () => harness.sendData(dummyValue));
+      });
+
+      test('for a request deserialization error', () async {
+        final call = await startCall('/Test/RequestError');
+        await expectCanceledAfter(call, () => harness.sendData(dummyValue));
+      });
+
+      test('for a missing request', () async {
+        final call = await startCall('/Test/Unary');
+        unawaited(harness.fromServer.close());
+        await harness.toServer.close();
+        await pumpEventQueue();
+        expect(call.isCanceled, isTrue);
+      });
+    });
   });
 
   group('Server with interceptor', () {

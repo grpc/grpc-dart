@@ -274,32 +274,24 @@ class ServerHandler extends ServiceCall {
     isCanceled = true;
     final error = GrpcError.deadlineExceeded('Deadline exceeded');
     _sendError(error);
-    if (!_requests!.isClosed) {
-      _requests!
-        ..addError(error)
-        ..close();
-    }
+    _closeRequestsWithError(error);
   }
 
   // -- Active state, incoming data --
 
   void _onDataActive(GrpcMessage message) {
-    if (isCanceled) return;
+    if (isCanceled || _requests!.isClosed) return;
     if (message is! GrpcData) {
       final error = GrpcError.unimplemented('Expected request');
       _sendError(error);
-      _requests!
-        ..addError(error)
-        ..close();
+      _closeRequestsWithError(error);
       return;
     }
 
     if (_hasReceivedRequest && !_descriptor.streamingRequest) {
       final error = GrpcError.unimplemented('Too many requests');
       _sendError(error);
-      _requests!
-        ..addError(error)
-        ..close();
+      _closeRequestsWithError(error);
       return;
     }
 
@@ -313,9 +305,7 @@ class ServerHandler extends ServiceCall {
         'Error deserializing request: $error',
       );
       _sendError(grpcError, trace);
-      _requests!
-        ..addError(grpcError, trace)
-        ..close();
+      _closeRequestsWithError(grpcError, trace);
       return;
     }
     _requests!.add(request);
@@ -334,12 +324,7 @@ class ServerHandler extends ServiceCall {
       );
     } catch (error, trace) {
       final grpcError = GrpcError.internal('Error sending response: $error');
-      if (!_requests!.isClosed) {
-        // If we can, alert the handler that things are going wrong.
-        _requests!
-          ..addError(grpcError)
-          ..close();
-      }
+      _closeRequestsWithError(grpcError);
       _sendError(grpcError, trace);
       _cancelResponseSubscription();
       return;
@@ -467,9 +452,17 @@ class ServerHandler extends ServiceCall {
     if (!isCanceled && !(_hasReceivedRequest || _descriptor.streamingRequest)) {
       final error = GrpcError.unimplemented('No request received');
       _sendError(error);
-      _requests!.addError(error);
+      _closeRequestsWithError(error);
     }
     _onDone();
+  }
+
+  void _closeRequestsWithError(Object error, [StackTrace? trace]) {
+    final requests = _requests;
+    if (requests == null || requests.isClosed) return;
+    requests
+      ..addError(error, trace)
+      ..close();
   }
 
   void _onDone() {
