@@ -15,9 +15,10 @@ For complete documentation, see [Dart gRPC](https://grpc.io/docs/languages/dart)
 ## Supported platforms
 
 - [Dart native](https://dart.dev/platforms)
-- [Flutter](https://flutter.dev)
+- [Flutter](https://flutter.dev) (mobile, desktop, and web)
+- [Dart web](https://dart.dev/web) (JS and Wasm, via [gRPC-Web](https://github.com/grpc/grpc-web))
 
-> **Note:** [grpc-web](https://github.com/grpc/grpc-web) is supported by `package:grpc/grpc_web.dart`.
+> **Note:** On the web, use `package:grpc/grpc_web.dart` (`GrpcWebClientChannel`), or `package:grpc/grpc_or_grpcweb.dart` (`GrpcOrGrpcWebClientChannel`) for apps targeting both native HTTP/2 and gRPC-Web.
 > **UDS-unix domain socket** is supported with sdk version >= 2.8.0.
 
 ## Contributing

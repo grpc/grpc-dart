@@ -32,6 +32,6 @@ export 'src/shared/codec_registry.dart';
 export 'src/shared/message.dart' show frame, GrpcMessage, grpcDecompressor;
 export 'src/shared/status.dart' show GrpcError;
 export 'src/shared/streams.dart'
-    if (dart.library.js_interop) 'src/unsupported_on_web.dart'
+    if (dart.library.js_interop) 'src/shared/streams_web.dart'
     show GrpcHttpDecoder;
 export 'src/shared/timeout.dart' show toTimeoutString;

@@ -16,6 +16,8 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
+
 import 'package:grpc/grpc.dart';
 import 'package:grpc/grpc_connection_interface.dart' as connection_interface;
 import 'package:grpc/grpc_or_grpcweb.dart';
@@ -23,6 +25,7 @@ import 'package:test/test.dart';
 
 void main() {
   test('package:grpc/grpc.dart can be imported on the web', () {
+    expect(supportedAlpnProtocols, ['grpc-exp', 'h2']);
     const options = ChannelOptions();
     expect(options.credentials.isSecure, isTrue);
     expect(const ChannelCredentials.insecure().securityContext, isNull);
@@ -30,12 +33,40 @@ void main() {
       () => const ChannelCredentials.secure().securityContext,
       throwsUnsupportedError,
     );
+    expect(() => createSecurityContext(false), throwsUnsupportedError);
+    expect(() => ClientChannel('localhost'), throwsUnsupportedError);
     expect(
-      () => ClientChannel('localhost').createConnection(),
+      () => connection_interface.ClientChannel('localhost'),
+      throwsUnsupportedError,
+    );
+    expect(() => Server.create(services: []), throwsUnsupportedError);
+    expect(() => ConnectionServer([]), throwsUnsupportedError);
+    expect(ServerLocalCredentials.new, throwsUnsupportedError);
+    expect(ServerTlsCredentials.new, throwsUnsupportedError);
+    expect(ComputeEngineAuthenticator.new, throwsUnsupportedError);
+    expect(() => ServiceAccountAuthenticator('{}', []), throwsUnsupportedError);
+    expect(
+      () => ServiceAccountAuthenticator.fromJson({}, []),
       throwsUnsupportedError,
     );
     expect(
-      () => connection_interface.ClientChannel('localhost').createConnection(),
+      () => applicationDefaultCredentialsAuthenticator([]),
+      throwsUnsupportedError,
+    );
+    expect(
+      () => GrpcHttpEncoder().convert(GrpcData([], isCompressed: false)),
+      throwsUnsupportedError,
+    );
+    final controller = StreamController<GrpcMessage>.broadcast();
+    addTearDown(controller.close);
+    expect(
+      () => GrpcHttpDecoder().startChunkedConversion(controller.sink),
+      throwsUnsupportedError,
+    );
+    expect(
+      () => connection_interface.GrpcHttpDecoder().startChunkedConversion(
+        controller.sink,
+      ),
       throwsUnsupportedError,
     );
   });

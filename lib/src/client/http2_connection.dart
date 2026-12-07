@@ -21,6 +21,7 @@ import 'dart:typed_data';
 import 'package:http2/transport.dart';
 
 import '../shared/codec.dart';
+import '../shared/io_bits/io_bits.dart' as io_bits;
 import '../shared/timeout.dart';
 import 'call.dart';
 import 'client_keepalive.dart';
@@ -420,7 +421,8 @@ class SocketTransportConnector implements ClientTransportConnector {
         //
         // We don't use `this.authority` here, as that includes the port.
         host: _options.credentials.authority ?? host,
-        context: securityContext,
+        // ignore: unnecessary_cast
+        context: securityContext as SecurityContext?,
         onBadCertificate: _validateBadCertificate,
       );
       incoming = socket;
@@ -516,7 +518,8 @@ class SocketTransportConnector implements ClientTransportConnector {
     final validator = credentials.onBadCertificate;
 
     if (validator == null) return false;
-    return validator(certificate, authority);
+    // ignore: unnecessary_cast
+    return validator(certificate as io_bits.X509Certificate, authority);
   }
 
   Future<Stream<List<int>>> connectToProxy(Proxy proxy) async {

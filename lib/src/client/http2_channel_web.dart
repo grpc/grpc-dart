@@ -14,6 +14,7 @@
 // limitations under the License.
 
 import 'channel.dart';
+import 'client_transport_connector_web.dart';
 import 'connection.dart';
 import 'options.dart';
 
@@ -21,7 +22,7 @@ import 'options.dart';
 ///
 /// Kept available on web so cross-platform apps guarding `ClientChannel`
 /// behind a runtime check (such as `if (!kIsWeb)`) still compile cleanly.
-/// Calling [createConnection] throws [UnsupportedError].
+/// Constructing a [ClientChannel] on the web throws [UnsupportedError].
 class ClientChannel extends ClientChannelBase {
   final Object host;
   final int port;
@@ -32,11 +33,38 @@ class ClientChannel extends ClientChannelBase {
     this.port = 443,
     this.options = const ChannelOptions(),
     super.channelShutdownHandler,
-  });
+  }) {
+    throw UnsupportedError(
+      'HTTP/2 ClientChannel is not supported on the web. '
+      'Use GrpcWebClientChannel or GrpcOrGrpcWebClientChannel instead.',
+    );
+  }
 
   @override
   ClientConnection createConnection() => throw UnsupportedError(
     'HTTP/2 ClientChannel is not supported on the web. '
+    'Use GrpcWebClientChannel or GrpcOrGrpcWebClientChannel instead.',
+  );
+}
+
+/// Web stub for [ClientTransportConnectorChannel].
+class ClientTransportConnectorChannel extends ClientChannelBase {
+  final ClientTransportConnector transportConnector;
+  final ChannelOptions options;
+
+  ClientTransportConnectorChannel(
+    this.transportConnector, {
+    this.options = const ChannelOptions(),
+  }) {
+    throw UnsupportedError(
+      'ClientTransportConnectorChannel is not supported on the web. '
+      'Use GrpcWebClientChannel or GrpcOrGrpcWebClientChannel instead.',
+    );
+  }
+
+  @override
+  ClientConnection createConnection() => throw UnsupportedError(
+    'ClientTransportConnectorChannel is not supported on the web. '
     'Use GrpcWebClientChannel or GrpcOrGrpcWebClientChannel instead.',
   );
 }

@@ -13,12 +13,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-@TestOn('vm')
-library;
-
 import 'dart:async';
 
-import 'package:grpc/grpc.dart';
+import 'package:grpc/grpc.dart' hide GrpcHttpDecoder, GrpcHttpEncoder;
+import 'package:grpc/src/shared/streams.dart';
 import 'package:http2/transport.dart';
 import 'package:test/test.dart';
 

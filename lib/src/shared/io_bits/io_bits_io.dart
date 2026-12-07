@@ -18,7 +18,7 @@ import 'dart:io' show SecurityContext;
 import '../security.dart' show createSecurityContext, supportedAlpnProtocols;
 
 export 'dart:io'
-    show HttpStatus, InternetAddress, SecurityContext, X509Certificate;
+    show HttpStatus, InternetAddress, SecurityContext, Socket, X509Certificate;
 
 SecurityContext createClientSecurityContext(
   List<int>? certificateBytes,

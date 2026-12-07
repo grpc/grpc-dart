@@ -13,10 +13,21 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-/// Empty conditional-export target for native-only APIs on web platforms.
+import 'dart:async';
+
+/// A transport-specific configuration used by gRPC clients to connect.
 ///
-/// Exporting this library under `if (dart.library.js_interop)` keeps the main
-/// `package:grpc/grpc.dart` entrypoint free of `dart:io` and `package:http2`
-/// on web and Wasm without duplicating stub signatures, and turns accidental
-/// web usage of native-only symbols into a web compile-time error.
-library;
+/// Not supported on web platforms.
+abstract class ClientTransportConnector {
+  /// Creates an HTTP/2 client connection.
+  Future<dynamic> connect();
+
+  /// A future that completes when the client closes or when an error occurs.
+  Future get done;
+
+  /// Shuts down the connection, which should at least close the client.
+  void shutdown();
+
+  /// Header populated from any credentials or hostname information.
+  String get authority;
+}
