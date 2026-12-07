@@ -18,22 +18,32 @@ import 'dart:convert';
 import 'message.dart';
 
 class GrpcHttpEncoder extends Converter<GrpcMessage, dynamic> {
+  GrpcHttpEncoder() {
+    throw UnsupportedError('GrpcHttpEncoder is not supported on the web.');
+  }
+
   @override
   dynamic convert(GrpcMessage input) =>
       throw UnsupportedError('GrpcHttpEncoder is not supported on the web.');
 }
 
-class GrpcHttpDecoder extends Converter<dynamic, GrpcMessage> {
+class GrpcHttpDecoder extends Converter<Never, GrpcMessage> {
   /// `true` if this decoder is used for decoding responses.
   final bool forResponse;
 
-  GrpcHttpDecoder({this.forResponse = false});
+  GrpcHttpDecoder({this.forResponse = false}) {
+    throw UnsupportedError('GrpcHttpDecoder is not supported on the web.');
+  }
 
   @override
-  GrpcMessage convert(dynamic input) =>
+  GrpcMessage convert(Object? input) =>
       throw UnsupportedError('GrpcHttpDecoder is not supported on the web.');
 
   @override
-  Sink<dynamic> startChunkedConversion(Sink<GrpcMessage> sink) =>
+  Never startChunkedConversion(Sink<GrpcMessage> sink) =>
+      throw UnsupportedError('GrpcHttpDecoder is not supported on the web.');
+
+  @override
+  Stream<GrpcMessage> bind(Stream<Object?> stream) =>
       throw UnsupportedError('GrpcHttpDecoder is not supported on the web.');
 }

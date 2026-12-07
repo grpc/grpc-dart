@@ -21,6 +21,7 @@ import 'dart:async';
 import 'package:grpc/grpc.dart';
 import 'package:grpc/grpc_connection_interface.dart' as connection_interface;
 import 'package:grpc/grpc_or_grpcweb.dart';
+import 'package:http2/transport.dart' show DataStreamMessage, StreamMessage;
 import 'package:test/test.dart';
 
 void main() {
@@ -53,12 +54,26 @@ void main() {
       () => applicationDefaultCredentialsAuthenticator([]),
       throwsUnsupportedError,
     );
+    expect(GrpcHttpEncoder.new, throwsUnsupportedError);
     expect(
       () => GrpcHttpEncoder().convert(GrpcData([], isCompressed: false)),
       throwsUnsupportedError,
     );
     final controller = StreamController<GrpcMessage>.broadcast();
     addTearDown(controller.close);
+    expect(GrpcHttpDecoder.new, throwsUnsupportedError);
+    expect(
+      () => Stream<StreamMessage>.empty().transform(GrpcHttpDecoder()),
+      throwsUnsupportedError,
+    );
+    expect(
+      () => GrpcHttpDecoder().bind(const Stream<StreamMessage>.empty()),
+      throwsUnsupportedError,
+    );
+    expect(
+      () => GrpcHttpDecoder().convert(DataStreamMessage([])),
+      throwsUnsupportedError,
+    );
     expect(
       () => GrpcHttpDecoder().startChunkedConversion(controller.sink),
       throwsUnsupportedError,
