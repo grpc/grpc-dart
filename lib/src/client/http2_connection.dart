@@ -21,6 +21,7 @@ import 'dart:typed_data';
 import 'package:http2/transport.dart';
 
 import '../shared/codec.dart';
+import '../shared/io_bits/io_bits.dart' as io_bits;
 import '../shared/timeout.dart';
 import 'call.dart';
 import 'client_keepalive.dart';
@@ -86,7 +87,23 @@ class Http2ClientConnection implements connection.ClientConnection {
 
   Future<ClientTransportConnection> connectTransport() async {
     final connection = await _transportConnector.connect();
-    _transportConnector.done.then((_) => _abandonConnection());
+    // The connector signals the end of this connection through [done]; an
+    // error there means the same - the connection is gone.
+    //
+    // Only abandon the connection if it is still the current one: by the time
+    // [done] completes, this connection may have been replaced (for example,
+    // abandoned by [_refreshConnectionIfUnhealthy] and followed by a new one),
+    // or not stored yet (it closed during the delay below).
+    var closedBeforeStored = false;
+    void onDone() {
+      if (identical(_transportConnection, connection)) {
+        _abandonConnection();
+      } else {
+        closedBeforeStored = true;
+      }
+    }
+
+    _transportConnector.done.then((_) => onDone(), onError: (_) => onDone());
 
     // Give the settings settings-frame a bit of time to arrive.
     // TODO(sigurdm): This is a hack. The http2 package should expose a way of
@@ -96,6 +113,12 @@ class Http2ClientConnection implements connection.ClientConnection {
     if (_state == ConnectionState.shutdown) {
       _transportConnector.shutdown();
       throw _ShutdownException();
+    }
+    if (closedBeforeStored) {
+      // The connection is already gone; storing it would leave a dead
+      // connection in the channel as `ready`.
+      _transportConnector.shutdown();
+      throw _TransportClosedException();
     }
     return connection;
   }
@@ -370,6 +393,7 @@ class SocketTransportConnector implements ClientTransportConnector {
   final int _port;
   final ChannelOptions _options;
   late Socket socket;
+  Completer<void> _closed = Completer<void>();
 
   Proxy? get proxy => _options.proxy;
   Object get host => proxy == null ? _host : proxy!.host;
@@ -397,12 +421,43 @@ class SocketTransportConnector implements ClientTransportConnector {
         //
         // We don't use `this.authority` here, as that includes the port.
         host: _options.credentials.authority ?? host,
-        context: securityContext,
+        // ignore: unnecessary_cast
+        context: securityContext as SecurityContext?,
         onBadCertificate: _validateBadCertificate,
       );
       incoming = socket;
     }
-    return ClientTransportConnection.viaStreams(incoming, socket);
+
+    // The channel abandons a connection only when [done] completes. After the
+    // HTTP/2 layer has terminated the connection on a transport error (for
+    // example, the server reset the connection after a call was started),
+    // `socket.done` may never complete, so the dead connection would stay in
+    // the channel and a graceful `shutdown()` would wait for it forever.
+    // Signal the end of this connection on a read error or end of input too,
+    // and destroy the socket there.
+    final closed = _closed = Completer<void>();
+    final s = socket;
+    void markClosed() {
+      s.destroy();
+      if (!closed.isCompleted) closed.complete();
+    }
+
+    s.done.then((_) => markClosed(), onError: (_) => markClosed());
+    // `incoming` is the socket itself (a `Stream<Uint8List>`) unless a proxy
+    // is used; `cast` lets one transformer handle both.
+    final guarded = incoming.cast<List<int>>().transform(
+      StreamTransformer<List<int>, List<int>>.fromHandlers(
+        handleError: (error, stackTrace, sink) {
+          sink.addError(error, stackTrace);
+          markClosed();
+        },
+        handleDone: (sink) {
+          sink.close();
+          markClosed();
+        },
+      ),
+    );
+    return ClientTransportConnection.viaStreams(guarded, socket);
   }
 
   Future<Stream<List<int>>> connectImpl(Proxy? proxy) async {
@@ -450,10 +505,7 @@ class SocketTransportConnector implements ClientTransportConnector {
   }
 
   @override
-  Future get done {
-    ArgumentError.checkNotNull(socket);
-    return socket.done;
-  }
+  Future get done => _closed.future;
 
   @override
   void shutdown() {
@@ -466,7 +518,8 @@ class SocketTransportConnector implements ClientTransportConnector {
     final validator = credentials.onBadCertificate;
 
     if (validator == null) return false;
-    return validator(certificate, authority);
+    // ignore: unnecessary_cast
+    return validator(certificate as io_bits.X509Certificate, authority);
   }
 
   Future<Stream<List<int>>> connectToProxy(Proxy proxy) async {
@@ -518,3 +571,8 @@ class SocketTransportConnector implements ClientTransportConnector {
 }
 
 class _ShutdownException implements Exception {}
+
+class _TransportClosedException implements Exception {
+  @override
+  String toString() => 'The connection was closed while it was being set up.';
+}

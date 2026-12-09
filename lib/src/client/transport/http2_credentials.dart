@@ -13,9 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import 'dart:io';
-
-import '../../shared/security.dart';
+import '../../shared/io_bits/io_bits.dart'
+    show SecurityContext, X509Certificate, createClientSecurityContext;
 
 /// Handler for checking certificates that fail validation. If this handler
 /// returns `true`, the bad certificate is allowed, and the TLS handshake can
@@ -61,14 +60,6 @@ class ChannelCredentials {
 
   SecurityContext? get securityContext {
     if (!isSecure) return null;
-    if (_certificateBytes != null) {
-      return createSecurityContext(false)..setTrustedCertificatesBytes(
-        _certificateBytes,
-        password: _certificatePassword,
-      );
-    }
-    final context = SecurityContext(withTrustedRoots: true);
-    context.setAlpnProtocols(supportedAlpnProtocols, false);
-    return context;
+    return createClientSecurityContext(_certificateBytes, _certificatePassword);
   }
 }

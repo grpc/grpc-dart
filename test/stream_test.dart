@@ -15,7 +15,8 @@
 
 import 'dart:async';
 
-import 'package:grpc/grpc.dart';
+import 'package:grpc/grpc.dart' hide GrpcHttpDecoder, GrpcHttpEncoder;
+import 'package:grpc/src/shared/streams.dart';
 import 'package:http2/transport.dart';
 import 'package:test/test.dart';
 
