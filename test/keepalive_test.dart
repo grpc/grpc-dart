@@ -128,24 +128,31 @@ void main() {
     () async {
       // A long-lived server stream, as a live subscription would be.
       final firstResponse = Completer<void>();
-      Object? failure;
+      final failure = Completer<Object>();
       unresponsiveClient
           .serverStreamingEcho(ServerStreamingEchoRequest())
           .listen(
             (_) {
               if (!firstResponse.isCompleted) firstResponse.complete();
             },
-            onError: (Object error) => failure ??= error,
+            onError: (Object error) {
+              if (!failure.isCompleted) failure.complete(error);
+            },
             cancelOnError: false,
           );
       await firstResponse.future;
 
-      //Ping is not being acked on time
-      await Future.delayed(timeout * 2);
-
-      // The stream is bound to the transport the keepalive declared dead:
-      // it must fail rather than wait for an answer that cannot come.
-      expect(failure, isA<GrpcError>());
+      // The ping is not acked on time. The stream is bound to the transport
+      // the keepalive declared dead: it must fail rather than wait for an
+      // answer that cannot come, and fail as retryable.
+      expect(
+        await failure.future.timeout(timeout * 4),
+        isA<GrpcError>().having(
+          (error) => error.code,
+          'code',
+          StatusCode.unavailable,
+        ),
+      );
     },
   );
 
@@ -160,6 +167,7 @@ void main() {
         keepAliveOptions: ServerKeepAliveOptions(maxBadPings: null),
       );
       await lenientServer.serve(address: 'localhost', port: 0);
+      addTearDown(lenientServer.shutdown);
       final channel = FakeClientChannel(
         'localhost',
         port: lenientServer.port!,
@@ -168,6 +176,7 @@ void main() {
           keepAlive: clientOptions,
         ),
       );
+      addTearDown(channel.terminate);
       final firstResponse = Completer<void>();
       Object? failure;
       EchoServiceClient(channel)
@@ -187,8 +196,6 @@ void main() {
       await Future.delayed(timeout * 3);
 
       expect(failure, isNull);
-      await channel.terminate();
-      await lenientServer.shutdown();
     },
   );
 }

@@ -141,8 +141,10 @@ class Http2ClientConnection implements connection.ClientConnection {
               // answers, and skipping the ping would let the timeout declare
               // it dead. Only a terminated transport refuses, and that error
               // is ignored since the keepalive tracks ping health through its
-              // own timers, never through this future.
-              ping: () => transport.ping().ignore(),
+              // own timers, never through this future. Future.sync also
+              // catches the StateError ping() throws synchronously while the
+              // frame writer is closed but the connection not yet terminated.
+              ping: () => Future.sync(transport.ping).ignore(),
               // terminate(), not finish(): finish() only refuses new streams
               // and waits for the active ones to end, which on a silently
               // partitioned connection they never do, so the calls bound to

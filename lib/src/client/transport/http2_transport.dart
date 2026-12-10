@@ -20,6 +20,7 @@ import 'package:http2/transport.dart';
 import '../../shared/codec.dart';
 import '../../shared/codec_registry.dart';
 import '../../shared/message.dart';
+import '../../shared/status.dart';
 import '../../shared/streams.dart';
 import 'transport.dart';
 
@@ -41,7 +42,8 @@ class Http2TransportStream extends GrpcTransportStream {
     Codec? compression,
   ) : incomingMessages = _transportStream.incomingMessages
           .transform(GrpcHttpDecoder(forResponse: true))
-          .transform(grpcDecompressor(codecRegistry: codecRegistry)) {
+          .transform(grpcDecompressor(codecRegistry: codecRegistry))
+          .transform(_connectionErrorsAsUnavailable) {
     _outgoingSubscription = _outgoingMessages.stream
         .map((payload) => frame(payload, compression))
         .map<StreamMessage>((bytes) => DataStreamMessage(bytes))
@@ -72,6 +74,20 @@ class Http2TransportStream extends GrpcTransportStream {
       unawaited(_outgoingSubscription.cancel());
     }
   }
+
+  // A connection error, such as the keepalive terminating the transport, fails
+  // every stream on it, and the call can be retried on a new connection:
+  // UNAVAILABLE, as the gRPC status codes list for a keepalive watchdog
+  // timeout, instead of the UNKNOWN the call would map it to.
+  static final _connectionErrorsAsUnavailable =
+      StreamTransformer<GrpcMessage, GrpcMessage>.fromHandlers(
+        handleError: (error, stackTrace, sink) => sink.addError(
+          error is TransportConnectionException
+              ? GrpcError.unavailable(error.toString())
+              : error,
+          stackTrace,
+        ),
+      );
 
   @override
   Future<void> terminate() async {
