@@ -20,8 +20,9 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart' as grpc;
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 class TestClient extends grpc.Client {
   static final _$unary = grpc.ClientMethod<int, int>(
@@ -124,11 +125,10 @@ Future<void> expectShutdownCompletes(
     onTimeout: () => completed = false,
   );
   if (!completed) await channel.terminate();
-  expect(
+  check(
+    because: '$reason: shutdown() did not complete within 5 s',
     completed,
-    isTrue,
-    reason: '$reason: shutdown() did not complete within 5 s',
-  );
+  ).isTrue;
 }
 
 void main() {
@@ -150,17 +150,15 @@ void main() {
       final connectionsBefore = server.connections;
       try {
         for (var call = 0; call < 2; call++) {
-          await expectLater(
+          await check(
+            because: 'attempt $i, call $call',
             TestClient(channel).unary(1),
-            throwsA(isA<grpc.GrpcError>()),
-            reason: 'attempt $i, call $call',
-          );
+          ).throws<grpc.GrpcError>();
         }
-        expect(
+        check(
+          because: 'the second call must open a new connection',
           server.connections - connectionsBefore,
-          greaterThanOrEqualTo(2),
-          reason: 'the second call must open a new connection',
-        );
+        ).isGreaterOrEqual(2);
       } finally {
         await expectShutdownCompletes(channel, 'attempt $i');
       }
@@ -185,32 +183,29 @@ void main() {
         // The deadline expires before the connection is set up, so no call is
         // dispatched on it once it is ready, and nothing else would notice that
         // the stored connection is dead.
-        await expectLater(
+        await check(
+          because: 'attempt $i',
           TestClient(channel).unary(
             1,
             options: grpc.CallOptions(timeout: Duration(milliseconds: 1)),
           ),
-          throwsA(
-            isA<grpc.GrpcError>().having(
-              (e) => e.code,
+        ).throws<grpc.GrpcError>(
+          .it()
+            ..has(
               'code',
-              grpc.StatusCode.deadlineExceeded,
-            ),
-          ),
-          reason: 'attempt $i',
+              (e) => e.code,
+            ).equals(grpc.StatusCode.deadlineExceeded),
         );
         // Let the connection attempt and the reset play out.
         await Future.delayed(const Duration(milliseconds: 200));
-        expect(
+        check(
+          because: 'attempt $i: the call must have opened a connection',
           server.connections - connectionsBefore,
-          1,
-          reason: 'attempt $i: the call must have opened a connection',
-        );
-        expect(
+        ).equals(1);
+        check(
+          because: 'attempt $i: the closed connection must not become ready',
           states,
-          isNot(contains(grpc.ConnectionState.ready)),
-          reason: 'attempt $i: the closed connection must not become ready',
-        );
+        ).not(.it()..contains(grpc.ConnectionState.ready));
       } finally {
         await expectShutdownCompletes(channel, 'attempt $i');
         await subscription.cancel();

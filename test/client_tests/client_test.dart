@@ -17,6 +17,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show HttpStatus;
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart';
 import 'package:grpc/protos.dart' show BadRequest;
 import 'package:grpc/src/client/http2_connection.dart';
@@ -24,7 +25,7 @@ import 'package:grpc/src/generated/google/rpc/status.pb.dart';
 import 'package:grpc/src/shared/status.dart';
 import 'package:http2/transport.dart';
 import 'package:protobuf/protobuf.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 import '../src/client_utils.dart';
 import '../src/utils.dart';
@@ -48,7 +49,7 @@ void main() {
 
     void handleRequest(StreamMessage message) {
       final data = validateDataMessage(message);
-      expect(mockDecode(data.data), requestValue);
+      check(mockDecode(data.data)).equals(requestValue);
 
       harness
         ..sendResponseHeader()
@@ -70,7 +71,7 @@ void main() {
 
     void handleRequest(StreamMessage message) {
       final data = validateDataMessage(message);
-      expect(mockDecode(data.data), requestValue);
+      check(mockDecode(data.data)).equals(requestValue);
 
       harness
         ..sendResponseHeader()
@@ -98,7 +99,7 @@ void main() {
 
     void handleRequest(StreamMessage message) {
       final data = validateDataMessage(message);
-      expect(mockDecode(data.data), requests[index++]);
+      check(mockDecode(data.data)).equals(requests[index++]);
     }
 
     void handleDone() {
@@ -123,7 +124,7 @@ void main() {
 
     void handleRequest(StreamMessage message) {
       final data = validateDataMessage(message);
-      expect(mockDecode(data.data), request);
+      check(mockDecode(data.data)).equals(request);
 
       harness.sendResponseHeader();
       responses.forEach(harness.sendResponseValue);
@@ -146,7 +147,7 @@ void main() {
 
     void handleRequest(StreamMessage message) {
       final data = validateDataMessage(message);
-      expect(mockDecode(data.data), requests[index]);
+      check(mockDecode(data.data)).equals(requests[index]);
 
       if (index == 0) {
         harness.sendResponseHeader();
@@ -357,7 +358,7 @@ void main() {
 
       void handleRequest(StreamMessage message) {
         final data = validateDataMessage(message);
-        expect(mockDecode(data.data), requestValue);
+        check(mockDecode(data.data)).equals(requestValue);
 
         harness
           ..toClient.add(
@@ -506,7 +507,7 @@ void main() {
         connectionStates.add(state);
       },
       onDone: () {
-        expect(connectionStates, [
+        check(connectionStates).deepEquals([
           ConnectionState.connecting,
           ConnectionState.ready,
           ConnectionState.shutdown,
@@ -525,10 +526,9 @@ void main() {
         connectionStates.add(state);
       },
       onDone: () {
-        expect(connectionStates, [
-          ConnectionState.connecting,
-          ConnectionState.idle,
-        ]);
+        check(
+          connectionStates,
+        ).deepEquals([ConnectionState.connecting, ConnectionState.idle]);
       },
     );
 
@@ -551,12 +551,11 @@ void main() {
         if (state == ConnectionState.idle) done.complete();
       },
       onDone: () async {
-        expect(connectionStates, [
-          ConnectionState.connecting,
-          ConnectionState.ready,
-        ]);
+        check(
+          connectionStates,
+        ).deepEquals([ConnectionState.connecting, ConnectionState.ready]);
         await done.future;
-        expect(connectionStates, [
+        check(connectionStates).deepEquals([
           ConnectionState.connecting,
           ConnectionState.ready,
           ConnectionState.idle,
@@ -572,41 +571,39 @@ void main() {
 
   test('Default reconnect backoff backs off', () {
     var lastBackoff = defaultBackoffStrategy(null);
-    expect(lastBackoff, const Duration(seconds: 1));
+    check(lastBackoff).equals(const Duration(seconds: 1));
     for (var i = 0; i < 12; i++) {
       final minNext = lastBackoff * (1.6 - 0.2);
       final maxNext = lastBackoff * (1.6 + 0.2);
       lastBackoff = defaultBackoffStrategy(lastBackoff);
       if (lastBackoff != const Duration(minutes: 2)) {
-        expect(lastBackoff, greaterThanOrEqualTo(minNext));
-        expect(lastBackoff, lessThanOrEqualTo(maxNext));
+        check(lastBackoff).isGreaterOrEqual(minNext);
+        check(lastBackoff).isLessOrEqual(maxNext);
       }
     }
-    expect(lastBackoff, const Duration(minutes: 2));
-    expect(defaultBackoffStrategy(lastBackoff), const Duration(minutes: 2));
+    check(lastBackoff).equals(const Duration(minutes: 2));
+    check(
+      defaultBackoffStrategy(lastBackoff),
+    ).equals(const Duration(minutes: 2));
   });
 
   test('authority is computed correctly', () {
     final emptyOptions = ChannelOptions();
-    expect(
+    check(
       Http2ClientConnection('localhost', 8080, emptyOptions).authority,
-      'localhost:8080',
-    );
-    expect(
+    ).equals('localhost:8080');
+    check(
       Http2ClientConnection('localhost', 443, emptyOptions).authority,
-      'localhost',
-    );
+    ).equals('localhost');
     final channelOptions = ChannelOptions(
       credentials: ChannelCredentials.insecure(authority: 'myauthority.com'),
     );
-    expect(
+    check(
       Http2ClientConnection('localhost', 8080, channelOptions).authority,
-      'myauthority.com',
-    );
-    expect(
+    ).equals('myauthority.com');
+    check(
       Http2ClientConnection('localhost', 443, channelOptions).authority,
-      'myauthority.com',
-    );
+    ).equals('myauthority.com');
   });
 
   test(
@@ -615,8 +612,8 @@ void main() {
       final decodedDetails = decodeStatusDetails(
         'CAMSEGFtb3VudCB0b28gc21hbGwafgopdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucnBjLkJhZFJlcXVlc3QSUQpPCgZhbW91bnQSRVRoZSByZXF1aXJlZCBjdXJyZW5jeSBjb252ZXJzaW9uIHdvdWxkIHJlc3VsdCBpbiBhIHplcm8gdmFsdWUgcGF5bWVudA',
       );
-      expect(decodedDetails, isA<List<GeneratedMessage>>());
-      expect(decodedDetails.length, 1);
+      check(decodedDetails).isA<List<GeneratedMessage>>();
+      check(decodedDetails.length).equals(1);
     },
   );
 
@@ -624,8 +621,8 @@ void main() {
     'decodeStatusDetails should decode details into an empty list for an invalid base64 string',
     () {
       final decodedDetails = decodeStatusDetails('xxxxxxxxxxxxxxxxxxxxxx');
-      expect(decodedDetails, isA<List<GeneratedMessage>>());
-      expect(decodedDetails.length, 0);
+      check(decodedDetails).isA<List<GeneratedMessage>>();
+      check(decodedDetails.length).equals(0);
     },
   );
 
@@ -635,17 +632,16 @@ void main() {
         'CAMSEGFtb3VudCB0b28gc21hbGwafgopdHlwZS5nb29nbGVhcGlzLmNvbS9nb29nbGUucnBjLkJhZFJlcXVlc3QSUQpPCgZhbW91bnQSRVRoZSByZXF1aXJlZCBjdXJyZW5jeSBjb252ZXJzaW9uIHdvdWxkIHJlc3VsdCBpbiBhIHplcm8gdmFsdWUgcGF5bWVudA==',
       ),
     );
-    expect(status.details, isNotEmpty);
+    check(status.details).isNotEmpty;
 
     final detailItem = status.details.first;
     final parsedResult = parseErrorDetailsFromAny(detailItem);
-    expect(parsedResult, isA<BadRequest>());
+    check(parsedResult).isA<BadRequest>();
 
     final castedResult = parsedResult as BadRequest;
-    expect(castedResult.fieldViolations, isNotEmpty);
-    expect(castedResult.fieldViolations.first.field_1, 'amount');
-    expect(
-      castedResult.fieldViolations.first.description,
+    check(castedResult.fieldViolations).isNotEmpty;
+    check(castedResult.fieldViolations.first.field_1).equals('amount');
+    check(castedResult.fieldViolations.first.description).equals(
       'The required currency conversion would result in a zero value payment',
     );
   });

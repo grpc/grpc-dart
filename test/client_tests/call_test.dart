@@ -15,12 +15,13 @@
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart';
 import 'package:grpc/src/client/call.dart';
 import 'package:grpc/src/client/transport/http2_transport.dart';
 import 'package:http2/transport.dart';
 import 'package:mockito/mockito.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 import '../src/client_utils.dart';
 import '../src/utils.dart';
@@ -59,13 +60,13 @@ void main() {
     final mergedOptions1 = options1.mergedWith(options2) as WebCallOptions;
     final mergedOptions2 = options2.mergedWith(options1) as WebCallOptions;
 
-    expect(mergedOptions1.metadata, metadata);
-    expect(mergedOptions1.bypassCorsPreflight, true);
-    expect(mergedOptions1.withCredentials, true);
+    check(mergedOptions1.metadata).deepEquals(metadata);
+    check(mergedOptions1.bypassCorsPreflight).equals(true);
+    check(mergedOptions1.withCredentials).equals(true);
 
-    expect(mergedOptions2.metadata, metadata);
-    expect(mergedOptions2.bypassCorsPreflight, true);
-    expect(mergedOptions2.withCredentials, true);
+    check(mergedOptions2.metadata).deepEquals(metadata);
+    check(mergedOptions2.bypassCorsPreflight).equals(true);
+    check(mergedOptions2.withCredentials).equals(true);
   });
 
   test('Cancelling a call correctly complete headers future', () async {
@@ -75,17 +76,10 @@ void main() {
       Duration(milliseconds: cancelDurationMillis),
     ).then((_) => clientCall.cancel());
 
-    expect(await clientCall.headers, isEmpty);
+    check(await clientCall.headers).isEmpty;
 
-    await expectLater(
-      clientCall,
-      throwsA(
-        isA<GrpcError>().having(
-          (e) => e.codeName,
-          'Test codename',
-          contains('CANCELLED'),
-        ),
-      ),
+    await check(clientCall).throws<GrpcError>(
+      .it()..has('Test codename', (e) => e.codeName).contains('CANCELLED'),
     );
   });
 
@@ -96,17 +90,10 @@ void main() {
       clientCall.cancel();
     });
 
-    expect(await clientCall.trailers, isEmpty);
+    check(await clientCall.trailers).isEmpty;
 
-    await expectLater(
-      clientCall,
-      throwsA(
-        isA<GrpcError>().having(
-          (e) => e.codeName,
-          'Test codename',
-          contains('CANCELLED'),
-        ),
-      ),
+    await check(clientCall).throws<GrpcError>(
+      .it()..has('Test codename', (e) => e.codeName).contains('CANCELLED'),
     );
   });
 
@@ -127,7 +114,7 @@ void main() {
 
       requests.add(1);
       await pumpEventQueue();
-      expect(sentMessages, hasLength(1));
+      check(sentMessages).length.equals(1);
 
       // Simulate abnormal HTTP/2 stream closure closing outgoingMessages
       // without invoking onTerminated.
@@ -138,7 +125,7 @@ void main() {
       await requests.close();
       await pumpEventQueue();
 
-      expect(sentMessages, hasLength(1));
+      check(sentMessages).length.equals(1);
       await subscription.cancel();
       await fromClientSubscription.cancel();
     },
@@ -164,7 +151,7 @@ void main() {
       );
       dataTransportStream.outgoingMessages.add([1, 2, 3]);
       await pumpEventQueue();
-      expect(sentMessages, isEmpty);
+      check(sentMessages).isEmpty;
       await dataTransportStream.terminate();
 
       final errorTransportStream = Http2TransportStream(
@@ -180,9 +167,10 @@ void main() {
         StateError('request error'),
       );
       await pumpEventQueue();
-      expect(forwardedErrors, [
-        isA<StateError>().having((e) => e.message, 'message', 'request error'),
-      ]);
+      check(forwardedErrors).single
+          .isA<StateError>()
+          .has('message', (e) => e.message)
+          .equals('request error');
       await errorTransportStream.terminate();
 
       final closeTransportStream = Http2TransportStream(
@@ -191,14 +179,11 @@ void main() {
         null,
         null,
       );
-      await expectLater(
-        closeTransportStream.outgoingMessages.close(),
-        completes,
-      );
+      await check(closeTransportStream.outgoingMessages.close()).completes();
       await closeTransportStream.terminate();
 
-      expect(harness.fromClient.isClosed, isTrue);
-      expect(errors, isEmpty);
+      check(harness.fromClient.isClosed).isTrue;
+      check(errors).isEmpty;
       await fromClientSubscription.cancel();
     },
   );
@@ -220,7 +205,7 @@ void main() {
 
       requests.add(1);
       await pumpEventQueue();
-      expect(sentMessages, hasLength(1));
+      check(sentMessages).length.equals(1);
 
       final onTerminated =
           verify(harness.stream.onTerminated = captureAny).captured.single
@@ -231,7 +216,7 @@ void main() {
       await requests.close();
       await pumpEventQueue();
 
-      expect(sentMessages, hasLength(1));
+      check(sentMessages).length.equals(1);
       await subscription.cancel();
       await fromClientSubscription.cancel();
     },
@@ -252,22 +237,22 @@ void main() {
       final responseFuture = ResponseFuture(call);
 
       await pumpEventQueue();
-      expect(requests.hasListener, isTrue);
+      check(requests.hasListener).isTrue;
 
       harness.sendResponseHeader();
       harness.sendResponseValue(42);
       harness.sendResponseTrailer();
 
-      expect(await responseFuture, 42);
+      check(await responseFuture).equals(42);
       await pumpEventQueue();
-      expect(requests.hasListener, isFalse);
-      expect(harness.fromClient.isClosed, isTrue);
-      expect(call.isCancelled, isFalse);
+      check(requests.hasListener).isFalse;
+      check(harness.fromClient.isClosed).isTrue;
+      check(call.isCancelled).isFalse;
       verifyNever(harness.stream.terminate());
 
       await call.cancel();
       await pumpEventQueue();
-      expect(call.isCancelled, isFalse);
+      check(call.isCancelled).isFalse;
       verifyNever(harness.stream.terminate());
       await requests.close();
     },
@@ -291,20 +276,17 @@ void main() {
       harness.toClient.addError(GrpcError.internal('internal failure'));
       await harness.toClient.close();
 
-      await expectLater(
-        responseFuture,
-        throwsA(
-          isA<GrpcError>().having((e) => e.code, 'code', StatusCode.internal),
-        ),
+      await check(responseFuture).throws<GrpcError>(
+        .it()..has('code', (e) => e.code).equals(StatusCode.internal),
       );
       await pumpEventQueue();
-      expect(await call.headers, isNotEmpty);
-      expect(await call.trailers, isEmpty);
-      expect(call.isCancelled, isFalse);
+      check(await call.headers).isNotEmpty;
+      check(await call.trailers).isEmpty;
+      check(call.isCancelled).isFalse;
 
       await call.cancel();
       await pumpEventQueue();
-      expect(call.isCancelled, isFalse);
+      check(call.isCancelled).isFalse;
       verify(harness.stream.terminate()).called(1);
     },
   );
@@ -322,19 +304,12 @@ void main() {
       await pumpEventQueue();
       await harness.toClient.close();
 
-      await expectLater(
-        responseFuture,
-        throwsA(
-          isA<GrpcError>().having(
-            (e) => e.code,
-            'code',
-            StatusCode.unavailable,
-          ),
-        ),
+      await check(responseFuture).throws<GrpcError>(
+        .it()..has('code', (e) => e.code).equals(StatusCode.unavailable),
       );
-      expect(await call.headers, isEmpty);
-      expect(await call.trailers, isEmpty);
-      expect(call.isCancelled, isFalse);
+      check(await call.headers).isEmpty;
+      check(await call.trailers).isEmpty;
+      check(call.isCancelled).isFalse;
     },
   );
 
@@ -348,15 +323,12 @@ void main() {
       );
       final responseFuture = ResponseFuture(call);
 
-      await expectLater(
-        responseFuture,
-        throwsA(
-          isA<GrpcError>().having((e) => e.code, 'code', StatusCode.unknown),
-        ),
+      await check(responseFuture).throws<GrpcError>(
+        .it()..has('code', (e) => e.code).equals(StatusCode.unknown),
       );
-      expect(await call.headers, isEmpty);
-      expect(await call.trailers, isEmpty);
-      expect(call.isCancelled, isFalse);
+      check(await call.headers).isEmpty;
+      check(await call.trailers).isEmpty;
+      check(call.isCancelled).isFalse;
     },
   );
 
@@ -389,10 +361,10 @@ void main() {
       await call.cancel();
       await pumpEventQueue();
 
-      expect(call.isCancelled, isTrue);
-      expect(errors, isEmpty);
-      expect(await call.headers, isEmpty);
-      expect(await call.trailers, isEmpty);
+      check(call.isCancelled).isTrue;
+      check(errors).isEmpty;
+      check(await call.headers).isEmpty;
+      check(await call.trailers).isEmpty;
       verifyNever(harness.stream.terminate());
     },
   );
@@ -415,9 +387,9 @@ void main() {
       metadataCompleter.complete();
       await pumpEventQueue();
 
-      expect(call.isCancelled, isTrue);
-      expect(await call.headers, isEmpty);
-      expect(await call.trailers, isEmpty);
+      check(call.isCancelled).isTrue;
+      check(await call.headers).isEmpty;
+      check(await call.trailers).isEmpty;
       verifyNever(
         harness.transport.makeRequest(any, endStream: anyNamed('endStream')),
       );
@@ -442,11 +414,8 @@ void main() {
       harness.sendResponseHeader();
       await pumpEventQueue();
 
-      final expectedError = expectLater(
-        responseFuture,
-        throwsA(
-          isA<GrpcError>().having((e) => e.code, 'code', StatusCode.cancelled),
-        ),
+      final expectedError = check(responseFuture).throws<GrpcError>(
+        .it()..has('code', (e) => e.code).equals(StatusCode.cancelled),
       );
       final firstCancel = call.cancel();
       final secondCancel = call.cancel();
@@ -456,7 +425,7 @@ void main() {
 
       await expectedError;
       await pumpEventQueue();
-      expect(call.isCancelled, isTrue);
+      check(call.isCancelled).isTrue;
       verifyNever(harness.stream.terminate());
       await requests.close();
     },
@@ -477,15 +446,8 @@ void main() {
       final responseFuture = ResponseFuture(call);
 
       await pumpEventQueue();
-      final expectedError = expectLater(
-        responseFuture,
-        throwsA(
-          isA<GrpcError>().having(
-            (e) => e.code,
-            'code',
-            StatusCode.permissionDenied,
-          ),
-        ),
+      final expectedError = check(responseFuture).throws<GrpcError>(
+        .it()..has('code', (e) => e.code).equals(StatusCode.permissionDenied),
       );
       harness.toClient.add(
         HeadersStreamMessage([
@@ -499,13 +461,13 @@ void main() {
 
       await expectedError;
       await pumpEventQueue();
-      expect(await call.headers, containsPair('grpc-status', '7'));
-      expect(await call.trailers, containsPair('grpc-status', '7'));
-      expect(call.isCancelled, isFalse);
+      check(await call.headers)['grpc-status'].equals('7');
+      check(await call.trailers)['grpc-status'].equals('7');
+      check(call.isCancelled).isFalse;
 
       await call.cancel();
       await pumpEventQueue();
-      expect(call.isCancelled, isFalse);
+      check(call.isCancelled).isFalse;
       verify(harness.stream.terminate()).called(1);
       await requests.close();
     },

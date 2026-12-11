@@ -15,10 +15,11 @@
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart' hide GrpcHttpDecoder, GrpcHttpEncoder;
 import 'package:grpc/src/shared/streams.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 void main() {
   group('GrpcHttpDecoder', () {
@@ -62,13 +63,13 @@ void main() {
         ..add(DataStreamMessage(List.filled(256, 90)));
       input.close();
       final converted = await result;
-      expect(converted.length, 6);
+      check(converted.length).equals(6);
 
       void verify(GrpcData message, List<int> expected) {
-        expect(message.data, expected);
+        check(message.data).deepEquals(expected);
       }
 
-      expect(converted[0], TypeMatcher<GrpcMetadata>());
+      check(converted[0]).isA<GrpcMetadata>();
       verify(converted[1] as GrpcData, [
         48,
         49,
@@ -95,13 +96,14 @@ void main() {
           ..add(HeadersStreamMessage([]))
           ..add(DataStreamMessage([0, 0, 0]))
           ..close();
-        try {
-          await result;
-          fail('Did not throw');
-        } on GrpcError catch (e) {
-          expect(e.code, StatusCode.unavailable);
-          expect(e.message, 'Closed in non-idle state');
-        }
+        await check(result).throws<GrpcError>(
+          .it()
+            ..has('code', (e) => e.code).equals(StatusCode.unavailable)
+            ..has(
+              'message',
+              (e) => e.message,
+            ).equals('Closed in non-idle state'),
+        );
       },
     );
 
@@ -111,13 +113,11 @@ void main() {
         ..add(HeadersStreamMessage([]))
         ..add(DataStreamMessage([0, 0, 0, 0, 2, 1]))
         ..close();
-      try {
-        await result;
-        fail('Did not throw');
-      } on GrpcError catch (e) {
-        expect(e.code, StatusCode.unavailable);
-        expect(e.message, 'Closed in non-idle state');
-      }
+      await check(result).throws<GrpcError>(
+        .it()
+          ..has('code', (e) => e.code).equals(StatusCode.unavailable)
+          ..has('message', (e) => e.message).equals('Closed in non-idle state'),
+      );
     });
 
     test(
@@ -129,13 +129,14 @@ void main() {
           ..add(DataStreamMessage([0, 0, 0, 0]))
           ..add(HeadersStreamMessage([]))
           ..close();
-        try {
-          await result;
-          fail('Did not throw');
-        } on GrpcError catch (e) {
-          expect(e.code, StatusCode.unimplemented);
-          expect(e.message, 'Received header while reading data');
-        }
+        await check(result).throws<GrpcError>(
+          .it()
+            ..has('code', (e) => e.code).equals(StatusCode.unimplemented)
+            ..has(
+              'message',
+              (e) => e.message,
+            ).equals('Received header while reading data'),
+        );
       },
     );
 
@@ -146,13 +147,14 @@ void main() {
         ..add(DataStreamMessage([0, 0, 0, 0, 2, 1]))
         ..add(HeadersStreamMessage([]))
         ..close();
-      try {
-        await result;
-        fail('Did not throw');
-      } on GrpcError catch (e) {
-        expect(e.code, StatusCode.unimplemented);
-        expect(e.message, 'Received header while reading data');
-      }
+      await check(result).throws<GrpcError>(
+        .it()
+          ..has('code', (e) => e.code).equals(StatusCode.unimplemented)
+          ..has(
+            'message',
+            (e) => e.message,
+          ).equals('Received header while reading data'),
+      );
     });
 
     test('discards empty data frames, but not empty gRPC frames', () async {
@@ -164,14 +166,14 @@ void main() {
         ..add(DataStreamMessage([0, 0, 0, 0, 0]))
         ..close();
       final converted = await result;
-      expect(converted.length, 3);
-      expect(converted[0], TypeMatcher<GrpcMetadata>());
-      expect(converted[1], TypeMatcher<GrpcData>());
+      check(converted.length).equals(3);
+      check(converted[0]).isA<GrpcMetadata>();
+      check(converted[1]).isA<GrpcData>();
       var data = converted[1] as GrpcData;
-      expect(data.data.length, 2);
-      expect(converted[2], TypeMatcher<GrpcData>());
+      check(data.data.length).equals(2);
+      check(converted[2]).isA<GrpcData>();
       data = converted[2] as GrpcData;
-      expect(data.data.length, 0);
+      check(data.data.length).equals(0);
     });
   });
 }

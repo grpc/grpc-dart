@@ -21,8 +21,9 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 import 'src/generated/echo.pbgrpc.dart';
 
@@ -69,7 +70,7 @@ Future<void> main() async {
     final client = EchoServiceClient(channel);
 
     // Test
-    expect((await client.echo(EchoRequest())).message, '/CN=localhost');
+    check((await client.echo(EchoRequest())).message).equals('/CN=localhost');
 
     // Clean up
     await channel.shutdown();
@@ -99,7 +100,7 @@ Future<void> main() async {
     final client = EchoServiceClient(channel);
 
     // Test
-    expect((await client.echo(EchoRequest())).message, 'NO CERT');
+    check((await client.echo(EchoRequest())).message).equals('NO CERT');
 
     // Clean up
     await channel.shutdown();

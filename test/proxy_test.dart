@@ -18,8 +18,9 @@ library;
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 import 'src/generated/echo.pbgrpc.dart';
 
@@ -53,7 +54,7 @@ void main() {
   test('Sending and receiving over proxy works', () async {
     final echoRequest = EchoRequest(message: 'blablablubb');
     final echoResponse = await fakeClient.echo(echoRequest);
-    expect(echoResponse.message, 'blibliblabb');
+    check(echoResponse.message).equals('blibliblabb');
   }, skip: 'Run this test iff you have a proxy running.');
 }
 
