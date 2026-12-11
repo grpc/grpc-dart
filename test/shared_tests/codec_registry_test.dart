@@ -13,18 +13,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import 'package:checks/checks.dart';
 import 'package:grpc/src/shared/codec.dart';
 import 'package:grpc/src/shared/codec_registry.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 void main() {
   test('CodecRegistry register adds new encodings', () {
     final registry = CodecRegistry();
-    expect(registry.supportedEncodings, 'identity');
+    check(registry.supportedEncodings).equals('identity');
   });
 
   test('CodecRegistry lookup', () {
     final registry = CodecRegistry();
-    expect(registry.lookup('identity'), const IdentityCodec());
+    check(registry.lookup('identity')).equals(const IdentityCodec());
   });
 }

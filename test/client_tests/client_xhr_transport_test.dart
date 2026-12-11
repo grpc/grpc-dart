@@ -19,6 +19,7 @@ library;
 import 'dart:async';
 import 'dart:js_interop';
 import 'package:async/async.dart';
+import 'package:checks/checks.dart';
 import 'package:grpc/src/client/call.dart';
 import 'package:grpc/src/client/transport/xhr_transport.dart';
 import 'package:grpc/src/shared/message.dart';
@@ -26,7 +27,8 @@ import 'package:grpc/src/shared/status.dart';
 import 'package:grpc/src/version.dart';
 import 'package:mockito/mockito.dart';
 import 'package:stream_transform/stream_transform.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show fail;
+import 'package:test/scaffolding.dart';
 import 'package:web/web.dart';
 
 final readyStateChangeEvent = Event(
@@ -138,7 +140,7 @@ void main() {
         callOptions: WebCallOptions(bypassCorsPreflight: true),
       );
 
-      expect(metadata, isEmpty);
+      check(metadata).isEmpty;
       verify(
         connection.latestRequest.open(
           'POST',
@@ -170,7 +172,7 @@ void main() {
       (error, _) => fail(error.toString()),
     );
 
-    expect(metadata, {
+    check(metadata).deepEquals({
       'header_1': 'value_1',
       'header_2': 'value_2',
       'Content-Type': 'application/json+protobuf',
@@ -190,7 +192,7 @@ void main() {
       metadata,
       (error, _) => fail(error.toString()),
     );
-    expect(metadata, {
+    check(metadata).deepEquals({
       'header_1': 'value_1',
       'CONTENT-TYPE': 'application/json+protobuf',
     });
@@ -205,7 +207,7 @@ void main() {
       lowerMetadata,
       (error, _) => fail(error.toString()),
     );
-    expect(lowerMetadata, {
+    check(lowerMetadata).deepEquals({
       'header_1': 'value_1',
       'content-type': 'application/json+protobuf',
     });
@@ -225,7 +227,7 @@ void main() {
         callOptions: WebCallOptions(withCredentials: true),
       );
 
-      expect(metadata, {
+      check(metadata).deepEquals({
         'header_1': 'value_1',
         'header_2': 'value_2',
         'Content-Type': 'application/grpc-web+proto',
@@ -279,7 +281,7 @@ void main() {
     final captured =
         verify(connection.latestRequest.send(captureAny)).captured.single
             as JSUint8Array;
-    expect(captured.toDart, equals(expectedData));
+    check(captured.toDart).deepEquals(expectedData);
   });
 
   test('Stream handles headers properly', () async {
@@ -317,7 +319,7 @@ void main() {
     // Should be only one metadata message with headers augmented with :status
     // field.
     final message = await stream.incomingMessages.single as GrpcMetadata;
-    expect(message.metadata, responseHeaders);
+    check(message.metadata).deepEquals(responseHeaders);
   });
 
   test('Stream handles trailers properly', () async {
@@ -368,9 +370,9 @@ void main() {
     final messages = await stream.incomingMessages
         .whereType<GrpcMetadata>()
         .toList();
-    expect(messages.length, 2);
-    expect(messages.first.metadata, requestHeaders);
-    expect(messages.last.metadata, responseTrailers);
+    check(messages.length).equals(2);
+    check(messages.first.metadata).deepEquals(requestHeaders);
+    check(messages.last.metadata).deepEquals(responseTrailers);
   });
 
   test('Stream handles empty trailers properly', () async {
@@ -408,9 +410,9 @@ void main() {
     final messages = await stream.incomingMessages
         .whereType<GrpcMetadata>()
         .toList();
-    expect(messages.length, 2);
-    expect(messages.first.metadata, requestHeaders);
-    expect(messages.last.metadata, isEmpty);
+    check(messages.length).equals(2);
+    check(messages.first.metadata).deepEquals(requestHeaders);
+    check(messages.last.metadata).isEmpty;
   });
 
   test('Stream deserializes data properly', () async {
@@ -449,7 +451,7 @@ void main() {
 
     // Expect a single data message.
     final message = await stream.incomingMessages.whereType<GrpcData>().single;
-    expect(message.data, data);
+    check(message.data).deepEquals(data);
   });
 
   test('GrpcError with error details in response', () async {
@@ -472,7 +474,7 @@ void main() {
       readyStateChangeEvent,
     );
     await errorReceived.future;
-    expect(errors.single.rawResponse, errorDetails);
+    check(errors.single.rawResponse).equals(errorDetails);
   });
 
   test('Stream receives multiple messages', () async {
@@ -525,17 +527,17 @@ void main() {
     connection.latestRequest.readyStateChangeController.add(
       readyStateChangeEvent,
     );
-    expect(((await queue.next) as GrpcMetadata).metadata, metadata);
+    check(((await queue.next) as GrpcMetadata).metadata).deepEquals(metadata);
     // Data 1.
     connection.latestRequest.progressController.add(progressEvent);
-    expect(((await queue.next) as GrpcData).data, data[0]);
+    check(((await queue.next) as GrpcData).data).deepEquals(data[0]);
     // Data 2.
     connection.latestRequest.progressController.add(progressEvent);
-    expect(((await queue.next) as GrpcData).data, data[1]);
+    check(((await queue.next) as GrpcData).data).deepEquals(data[1]);
     // Done.
     connection.latestRequest.readyStateChangeController.add(
       readyStateChangeEvent,
     );
-    expect(await queue.hasNext, isFalse);
+    check(await queue.hasNext).isFalse;
   });
 }

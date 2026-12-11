@@ -15,9 +15,10 @@
 @TestOn('!browser')
 library;
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart';
 import 'package:grpc/grpc_or_grpcweb.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 const host = 'example.com';
 const port = 0;
@@ -29,9 +30,9 @@ void main() {
       port: port,
       transportSecure: false,
     );
-    expect(channel.host, equals(host));
-    expect(channel.port, equals(port));
-    expect(channel.options.credentials.isSecure, isFalse);
+    check(channel.host).equals(host);
+    check(channel.port).equals(port);
+    check(channel.options.credentials.isSecure).isFalse;
   });
 
   test('Constructor grpc on non-web passes params correctly', () {
@@ -41,8 +42,8 @@ void main() {
       port: port,
       options: options,
     );
-    expect(channel.host, equals(host));
-    expect(channel.port, equals(port));
-    expect(channel.options, same(options));
+    check(channel.host).equals(host);
+    check(channel.port).equals(port);
+    check(channel.options).identicalTo(options);
   });
 }

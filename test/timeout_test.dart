@@ -15,9 +15,11 @@
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show fail;
+import 'package:test/scaffolding.dart';
 
 import 'src/client_utils.dart';
 import 'src/server_utils.dart';
@@ -28,34 +30,40 @@ void main() {
 
   group('Unit:', () {
     test('Timeouts are converted correctly to header string', () {
-      expect(toTimeoutString(Duration(microseconds: -1)), '1n');
-      expect(toTimeoutString(Duration(microseconds: 0)), '0u');
-      expect(toTimeoutString(Duration(microseconds: 107)), '107u');
-      expect(toTimeoutString(Duration(hours: 2, microseconds: 17)), '7200S');
-      expect(toTimeoutString(Duration(milliseconds: 1420665)), '1420S');
-      expect(toTimeoutString(Duration(seconds: 2, microseconds: 3)), '2000m');
-      expect(toTimeoutString(Duration(seconds: 2, milliseconds: 3)), '2003m');
-      expect(toTimeoutString(Duration(hours: 17, seconds: 3)), '61203S');
-      expect(toTimeoutString(Duration(minutes: 42)), '2520S');
-      expect(toTimeoutString(Duration(days: 201)), '4824H');
+      check(toTimeoutString(Duration(microseconds: -1))).equals('1n');
+      check(toTimeoutString(Duration(microseconds: 0))).equals('0u');
+      check(toTimeoutString(Duration(microseconds: 107))).equals('107u');
+      check(
+        toTimeoutString(Duration(hours: 2, microseconds: 17)),
+      ).equals('7200S');
+      check(toTimeoutString(Duration(milliseconds: 1420665))).equals('1420S');
+      check(
+        toTimeoutString(Duration(seconds: 2, microseconds: 3)),
+      ).equals('2000m');
+      check(
+        toTimeoutString(Duration(seconds: 2, milliseconds: 3)),
+      ).equals('2003m');
+      check(toTimeoutString(Duration(hours: 17, seconds: 3))).equals('61203S');
+      check(toTimeoutString(Duration(minutes: 42))).equals('2520S');
+      check(toTimeoutString(Duration(days: 201))).equals('4824H');
     });
 
     test('Timeouts are converted correctly from header string', () {
-      expect(fromTimeoutString(null), isNull);
-      expect(fromTimeoutString('1n'), Duration(microseconds: 1000));
-      expect(fromTimeoutString('0u'), Duration(microseconds: 0));
-      expect(fromTimeoutString('107u'), Duration(microseconds: 107));
-      expect(fromTimeoutString('7200S'), Duration(hours: 2));
-      expect(fromTimeoutString('1420S'), Duration(seconds: 1420));
-      expect(fromTimeoutString('2000m'), Duration(seconds: 2));
-      expect(fromTimeoutString('2003m'), Duration(milliseconds: 2003));
-      expect(fromTimeoutString('17H'), Duration(hours: 17));
-      expect(fromTimeoutString('157M'), Duration(minutes: 157));
-      expect(fromTimeoutString('1'), isNull);
-      expect(fromTimeoutString('202'), isNull);
-      expect(fromTimeoutString('1s'), isNull);
-      expect(fromTimeoutString('ab'), isNull);
-      expect(fromTimeoutString('-1S'), Duration(seconds: -1));
+      check(fromTimeoutString(null)).isNull;
+      check(fromTimeoutString('1n')).equals(Duration(microseconds: 1000));
+      check(fromTimeoutString('0u')).equals(Duration(microseconds: 0));
+      check(fromTimeoutString('107u')).equals(Duration(microseconds: 107));
+      check(fromTimeoutString('7200S')).equals(Duration(hours: 2));
+      check(fromTimeoutString('1420S')).equals(Duration(seconds: 1420));
+      check(fromTimeoutString('2000m')).equals(Duration(seconds: 2));
+      check(fromTimeoutString('2003m')).equals(Duration(milliseconds: 2003));
+      check(fromTimeoutString('17H')).equals(Duration(hours: 17));
+      check(fromTimeoutString('157M')).equals(Duration(minutes: 157));
+      check(fromTimeoutString('1')).isNull;
+      check(fromTimeoutString('202')).isNull;
+      check(fromTimeoutString('1s')).isNull;
+      check(fromTimeoutString('ab')).isNull;
+      check(fromTimeoutString('-1S')).equals(Duration(seconds: -1));
     });
   });
 
@@ -74,7 +82,7 @@ void main() {
       void handleRequest(StreamMessage message) {
         validateDataMessage(message);
         final delay = Future.delayed(Duration(milliseconds: 2));
-        expect(delay, completes);
+        check(delay).completes();
         delay.then((_) {
           try {
             harness
@@ -82,7 +90,7 @@ void main() {
               ..sendResponseValue(dummyValue)
               ..sendResponseTrailer();
           } catch (error) {
-            expect(error, isStateError);
+            check(error).isA<StateError>();
           }
         });
       }
@@ -116,13 +124,15 @@ void main() {
       final handlerFinished = Completer<void>();
       Future<int> methodHandler(ServiceCall call, Future<int> request) async {
         try {
-          expect(call.isTimedOut, isFalse);
+          check(call.isTimedOut).isFalse;
           await Future.delayed(Duration(milliseconds: 50));
-          expect(call.isTimedOut, isTrue);
+          check(call.isTimedOut).isTrue;
           try {
             await request;
           } catch (error) {
-            expect(error, GrpcError.deadlineExceeded('Deadline exceeded'));
+            check(
+              error,
+            ).equals(GrpcError.deadlineExceeded('Deadline exceeded'));
             return dummyValue;
           }
           fail('Did not throw');

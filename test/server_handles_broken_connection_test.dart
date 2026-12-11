@@ -20,8 +20,10 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart' as grpc;
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync0, expectAsync1;
+import 'package:test/scaffolding.dart';
 
 import 'common.dart';
 
@@ -126,7 +128,7 @@ Future<void> main() async {
         services: [
           TestService(
             finallyCallback: expectAsync0(() {
-              expect(server.shutdown(), completes);
+              check(server.shutdown()).completes();
             }, reason: 'the producer should get cancelled'),
           ),
         ],
@@ -144,7 +146,7 @@ Future<void> main() async {
       receivePort.listen(
         expectAsync1(
           (e) {
-            expect(e, isA<grpc.GrpcError>());
+            check(e).isA<grpc.GrpcError>();
             receivePort.close();
           },
           reason: 'the client should send an error from the destroyed channel',

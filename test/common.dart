@@ -14,7 +14,7 @@
 // limitations under the License.
 import 'dart:async';
 import 'dart:io';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 /// Test functionality for Unix domain socket.
 void testUds(String name, FutureOr<void> Function(InternetAddress) testCase) {

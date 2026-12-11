@@ -15,10 +15,11 @@
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:googleapis_auth/googleapis_auth.dart' as auth;
 import 'package:grpc/src/auth/auth.dart';
 import 'package:http/http.dart' as http;
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 final class _SpyClient extends http.BaseClient {
   var closed = false;
@@ -93,16 +94,16 @@ void main() {
             'https://example.com',
           );
 
-          expect(authenticator.callCount, 1);
-          expect(clients, hasLength(1));
-          expect(clients.single.closed, isFalse);
+          check(authenticator.callCount).equals(1);
+          check(clients).length.equals(1);
+          check(clients.single.closed).isFalse;
 
           completer.complete(_credentials('tok-1', const Duration(hours: 1)));
           await Future.wait([f1, f2]);
 
-          expect(metadata1['authorization'], 'Bearer tok-1');
-          expect(metadata2['authorization'], 'Bearer tok-1');
-          expect(clients.single.closed, isTrue);
+          check(metadata1['authorization']).equals('Bearer tok-1');
+          check(metadata2['authorization']).equals('Bearer tok-1');
+          check(clients.single.closed).isTrue;
         });
       },
     );
@@ -121,20 +122,19 @@ void main() {
 
         await _withSpyClients((clients) async {
           final metadata1 = <String, String>{};
-          await expectLater(
+          await check(
             authenticator.authenticate(metadata1, 'https://example.com'),
-            throwsA(isA<Exception>()),
-          );
-          expect(clients, hasLength(1));
-          expect(clients[0].closed, isTrue);
+          ).throws<Exception>();
+          check(clients).length.equals(1);
+          check(clients[0].closed).isTrue;
 
           final metadata2 = <String, String>{};
           await authenticator.authenticate(metadata2, 'https://example.com');
 
-          expect(authenticator.callCount, 2);
-          expect(metadata2['authorization'], 'Bearer tok-recovered');
-          expect(clients, hasLength(2));
-          expect(clients[1].closed, isTrue);
+          check(authenticator.callCount).equals(2);
+          check(metadata2['authorization']).equals('Bearer tok-recovered');
+          check(clients).length.equals(2);
+          check(clients[1].closed).isTrue;
         });
       },
     );
@@ -155,20 +155,19 @@ void main() {
 
         await _withSpyClients((clients) async {
           final metadata1 = <String, String>{};
-          await expectLater(
+          await check(
             authenticator.authenticate(metadata1, 'https://example.com'),
-            throwsA(isA<StateError>()),
-          );
-          expect(clients, hasLength(1));
-          expect(clients[0].closed, isTrue);
+          ).throws<StateError>();
+          check(clients).length.equals(1);
+          check(clients[0].closed).isTrue;
 
           final metadata2 = <String, String>{};
           await authenticator.authenticate(metadata2, 'https://example.com');
 
-          expect(authenticator.callCount, 2);
-          expect(metadata2['authorization'], 'Bearer tok-after-sync');
-          expect(clients, hasLength(2));
-          expect(clients[1].closed, isTrue);
+          check(authenticator.callCount).equals(2);
+          check(metadata2['authorization']).equals('Bearer tok-after-sync');
+          check(clients).length.equals(2);
+          check(clients[1].closed).isTrue;
         });
       },
     );
@@ -200,25 +199,25 @@ void main() {
             metadata2,
             'https://example.com',
           );
-          expect(authenticator.callCount, 1);
-          expect(clients, hasLength(1));
+          check(authenticator.callCount).equals(1);
+          check(clients).length.equals(1);
 
           // Attach error expectations before failing so neither future is
           // briefly unhandled.
-          final check1 = expectLater(f1, throwsA(isA<Exception>()));
-          final check2 = expectLater(f2, throwsA(isA<Exception>()));
+          final check1 = check(f1).throws<Exception>();
+          final check2 = check(f2).throws<Exception>();
           firstCall.completeError(
             Exception('Metadata Server not available. (503)'),
           );
           await Future.wait([check1, check2]);
-          expect(clients.single.closed, isTrue);
+          check(clients.single.closed).isTrue;
 
           final metadata3 = <String, String>{};
           await authenticator.authenticate(metadata3, 'https://example.com');
-          expect(authenticator.callCount, 2);
-          expect(metadata3['authorization'], 'Bearer tok-retry');
-          expect(clients, hasLength(2));
-          expect(clients[1].closed, isTrue);
+          check(authenticator.callCount).equals(2);
+          check(metadata3['authorization']).equals('Bearer tok-retry');
+          check(clients).length.equals(2);
+          check(clients[1].closed).isTrue;
         });
       },
     );
@@ -251,10 +250,10 @@ void main() {
         await _withSpyClients((clients) async {
           final metadata1 = <String, String>{};
           await authenticator.authenticate(metadata1, 'https://example.com');
-          expect(metadata1['authorization'], 'Bearer tok-expiring');
+          check(metadata1['authorization']).equals('Bearer tok-expiring');
           // Attempt 1 obtained the expiring token; attempt 2 is the premature
           // background refresh already in flight.
-          expect(authenticator.callCount, 2);
+          check(authenticator.callCount).equals(2);
 
           failedRefresh.completeError(
             Exception('Metadata Server not available. (503)'),
@@ -262,13 +261,13 @@ void main() {
           while (!expiringCredentials.accessToken.hasExpired) {
             await Future<void>.delayed(const Duration(milliseconds: 10));
           }
-          expect(clients[1].closed, isTrue);
+          check(clients[1].closed).isTrue;
 
           final metadata2 = <String, String>{};
           await authenticator.authenticate(metadata2, 'https://example.com');
-          expect(authenticator.callCount, 3);
-          expect(metadata2['authorization'], 'Bearer tok-refreshed');
-          expect(clients[2].closed, isTrue);
+          check(authenticator.callCount).equals(3);
+          check(metadata2['authorization']).equals('Bearer tok-refreshed');
+          check(clients[2].closed).isTrue;
         });
       },
     );

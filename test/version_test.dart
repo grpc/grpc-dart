@@ -18,9 +18,10 @@ library;
 
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/src/client/options.dart';
 import 'package:grpc/src/version.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 void main() {
   test('packageVersion matches pubspec.yaml version', () {
@@ -29,21 +30,22 @@ void main() {
       r'^version:\s*(\S+)',
       multiLine: true,
     ).firstMatch(pubspecContent);
-    expect(match, isNotNull);
-    expect(packageVersion, match!.group(1));
+    check(match).isNotNull();
+    check(packageVersion).equals(match!.group(1)!);
   });
 
   test('defaultUserAgent follows gRPC HTTP/2 spec format on VM', () {
     final sdkVersion = Platform.version.split(' ').first;
-    expect(defaultUserAgent, 'grpc-dart/$packageVersion (dart/$sdkVersion)');
+    check(
+      defaultUserAgent,
+    ).equals('grpc-dart/$packageVersion (dart/$sdkVersion)');
   });
 
   test('ChannelOptions resolves defaultUserAgent and custom userAgent', () {
-    expect(defaultUserAgent, startsWith('grpc-dart/$packageVersion'));
-    expect(const ChannelOptions().userAgent, defaultUserAgent);
-    expect(
+    check(defaultUserAgent).startsWith('grpc-dart/$packageVersion');
+    check(const ChannelOptions().userAgent).equals(defaultUserAgent);
+    check(
       const ChannelOptions(userAgent: 'custom-agent/1.0').userAgent,
-      'custom-agent/1.0',
-    );
+    ).equals('custom-agent/1.0');
   });
 }

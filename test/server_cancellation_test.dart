@@ -16,8 +16,9 @@
 @TestOn('vm')
 library;
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 import 'src/generated/echo.pbgrpc.dart';
 
@@ -72,14 +73,14 @@ void main() {
       channel,
     ).serverStreamingEcho(request).asBroadcastStream();
 
-    expect(numberHandlers(), 0);
+    check(numberHandlers()).equals(0);
 
     await stream1.take(1).toList();
     await stream2.take(1).toList();
-    expect(numberHandlers(), 2);
+    check(numberHandlers()).equals(2);
 
     await stream1.drain();
     await stream2.drain();
-    expect(numberHandlers(), 0);
+    check(numberHandlers()).equals(0);
   });
 }

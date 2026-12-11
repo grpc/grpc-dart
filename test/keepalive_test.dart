@@ -18,12 +18,13 @@ library;
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart';
 import 'package:grpc/src/client/client_keepalive.dart';
 import 'package:grpc/src/client/connection.dart';
 import 'package:grpc/src/client/http2_connection.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 import 'src/generated/echo.pbgrpc.dart';
 
@@ -88,7 +89,7 @@ void main() {
       await fakeClient.echo(EchoRequest());
       // Check that the server closed the connection, the next request then has
       // to build a new one.
-      expect(fakeChannel.newConnectionCounter, 2);
+      check(fakeChannel.newConnectionCounter).equals(2);
     },
   );
 
@@ -101,7 +102,7 @@ void main() {
       }
 
       // Check that the server never closed the connection
-      expect(fakeChannel.newConnectionCounter, 1);
+      check(fakeChannel.newConnectionCounter).equals(1);
     },
   );
 
@@ -110,14 +111,14 @@ void main() {
     () async {
       //Send a first request, get a connection
       await unresponsiveClient.echo(EchoRequest());
-      expect(unresponsiveChannel.newConnectionCounter, 1);
+      check(unresponsiveChannel.newConnectionCounter).equals(1);
 
       //Ping is not being acked on time
       await Future.delayed(timeout * 2);
 
       //A second request gets a new connection
       await unresponsiveClient.echo(EchoRequest());
-      expect(unresponsiveChannel.newConnectionCounter, 2);
+      check(unresponsiveChannel.newConnectionCounter).equals(2);
     },
   );
 }

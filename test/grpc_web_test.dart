@@ -19,9 +19,10 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc_web.dart';
 import 'package:stream_channel/stream_channel.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 import 'src/generated/echo.pbgrpc.dart';
 
@@ -47,7 +48,7 @@ void main() {
 
     // First test a simple echo request.
     final response = await service.echo(EchoRequest()..message = testMessage);
-    expect(response.message, equals(testMessage));
+    check(response.message).equals(testMessage);
 
     // Now test that streaming requests also works by asking echo server
     // to send us a number of messages every 100 ms. Check that we receive
@@ -62,14 +63,14 @@ void main() {
             ..messageInterval = 100,
         )
         .map((response) {
-          expect(response.message, equals(testMessage));
+          check(response.message).equals(testMessage);
           final timing = sw.elapsedMilliseconds;
           sw.reset();
           return timing;
         })
         .toList();
     final maxDelay = timings.reduce(math.max);
-    expect(maxDelay, lessThan(500));
+    check(maxDelay).isLessThan(500);
   });
 
   // Verify that terminate does not cause an exception when terminating
@@ -82,7 +83,7 @@ void main() {
 
     // First test a simple echo request.
     final response = await service.echo(EchoRequest()..message = testMessage);
-    expect(response.message, equals(testMessage));
+    check(response.message).equals(testMessage);
 
     var terminated = false;
 
@@ -95,10 +96,10 @@ void main() {
         )
         .listen(
           (response) {
-            expect(response.message, equals(testMessage));
+            check(response.message).equals(testMessage);
           },
           onError: (e) {
-            expect(terminated, isTrue);
+            check(terminated).isTrue;
           },
         );
 
@@ -111,10 +112,10 @@ void main() {
         )
         .listen(
           (response) {
-            expect(response.message, equals(testMessage));
+            check(response.message).equals(testMessage);
           },
           onError: (e) {
-            expect(terminated, isTrue);
+            check(terminated).isTrue;
           },
         );
 
@@ -138,7 +139,7 @@ void main() {
             ..messageInterval = 100,
         )
         .listen((response) {
-          expect(response.message, equals(testMessage));
+          check(response.message).equals(testMessage);
         });
 
     await Future.delayed(Duration(milliseconds: 500));
@@ -172,10 +173,9 @@ void main() {
         channel,
         options: WebCallOptions(bypassCorsPreflight: true),
       );
-      expect(
-        () => service.echo(EchoRequest()..message = 'test:${entry.key}'),
-        throwsA(entry.value),
-      );
+      await check(
+        service.echo(EchoRequest()..message = 'test:${entry.key}'),
+      ).throws<GrpcError>(.it()..equals(entry.value));
     });
   }
 }
