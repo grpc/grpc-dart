@@ -139,12 +139,14 @@ class Http2ClientConnection implements connection.ClientConnection {
               // Pinged whether or not it can open a stream: a transport being
               // finished, or at the peer's concurrent-stream limit, still
               // answers, and skipping the ping would let the timeout declare
-              // it dead. Only a terminated transport refuses, and that error
-              // is ignored since the keepalive tracks ping health through its
-              // own timers, never through this future. Future.sync also
-              // catches the StateError ping() throws synchronously while the
-              // frame writer is closed but the connection not yet terminated.
-              ping: () => Future.sync(transport.ping).ignore(),
+              // it dead. The keepalive tracks ping health through its own
+              // timers, never through the ping's future, so every error of
+              // the ping is dropped: its future failing once the transport is
+              // terminated, the StateError ping() throws while the frame
+              // writer is closed but the connection not yet terminated, and
+              // the ping http2 registered before that throw, which fails once
+              // the connection terminates. Only a zone catches the last one.
+              ping: () => runZonedGuarded(transport.ping, (_, _) {}),
               // terminate(), not finish(): finish() only refuses new streams
               // and waits for the active ones to end, which on a silently
               // partitioned connection they never do, so the calls bound to

@@ -23,6 +23,7 @@ import 'package:grpc/src/client/http2_connection.dart';
 import 'package:grpc/src/generated/google/rpc/status.pb.dart';
 import 'package:grpc/src/shared/status.dart';
 import 'package:http2/transport.dart';
+import 'package:mockito/mockito.dart';
 import 'package:protobuf/protobuf.dart';
 import 'package:test/test.dart';
 
@@ -705,5 +706,75 @@ void main() {
       expectedCustomTrailers: customTrailers,
       serverHandlers: [handleRequest],
     );
+  });
+
+  group('Keepalive pings', () {
+    late Completer<void> pinged;
+
+    setUp(() {
+      pinged = Completer<void>();
+      harness.channelOptions.keepAlive = const ClientKeepAliveOptions(
+        pingInterval: Duration(milliseconds: 10),
+        timeout: Duration(seconds: 10),
+        permitWithoutCalls: true,
+      );
+      when(
+        harness.transport.onFrameReceived,
+      ).thenAnswer((_) => const Stream.empty());
+      when(harness.transport.terminate()).thenAnswer((_) async {});
+    });
+
+    Future<void> pingOnce() async {
+      harness.client.unary(dummyValue).ignore();
+      await pumpEventQueue();
+      final ActiveStateHandler handler = verify(
+        harness.transport.onActiveStateChanged = captureAny,
+      ).captured.single;
+      handler(true);
+      await pinged.future;
+      // Long enough for a failure the ping left behind to reach the zone.
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      await harness.channel.terminate();
+    }
+
+    test(
+      'A ping failing once the transport is terminated raises no error',
+      () async {
+        when(harness.transport.ping()).thenAnswer((_) {
+          if (!pinged.isCompleted) pinged.complete();
+          return Future<void>.delayed(
+            Duration.zero,
+            () => throw TransportConnectionException(
+              ErrorCode.NO_ERROR,
+              'Connection is being forcefully terminated.',
+            ),
+          );
+        });
+
+        await pingOnce();
+      },
+    );
+
+    test('A ping throwing while the transport closes raises no error, nor '
+        'does the ping it leaves pending', () async {
+      when(harness.transport.ping()).thenAnswer((_) {
+        if (!pinged.isCompleted) pinged.complete();
+        // What http2 does between finish() closing its frame writer and the
+        // connection terminating: the ping is registered, writing it throws,
+        // and the registered ping fails once the connection terminates.
+        unawaited(
+          Future<void>.delayed(
+            Duration.zero,
+            () => throw TransportConnectionException(
+              ErrorCode.CONNECT_ERROR,
+              'Connection is being forcefully terminated.',
+            ),
+          ),
+        );
+        throw StateError('Cannot add event after closing');
+      });
+
+      await pingOnce();
+    });
   });
 }
