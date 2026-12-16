@@ -20,6 +20,7 @@ import 'dart:async';
 
 import 'package:grpc/grpc.dart' as grpc;
 import 'package:grpc/src/client/channel.dart';
+import 'package:grpc/src/client/client_transport_connector.dart';
 import 'package:grpc/src/client/connection.dart';
 import 'package:grpc/src/client/http2_connection.dart';
 import 'package:http2/http2.dart';
@@ -83,6 +84,41 @@ class FixedConnectionClientChannel extends ClientChannelBase {
   ClientConnection createConnection() => clientConnection;
 }
 
+/// Connects like [SocketTransportConnector], but each connection's [done]
+/// completes only when the test calls [closeConnection].
+class ManualDoneConnector implements ClientTransportConnector {
+  final Object host;
+  final int port;
+  final grpc.ChannelOptions options;
+  final _connectors = <SocketTransportConnector>[];
+  final _dones = <Completer<void>>[];
+
+  ManualDoneConnector(this.host, this.port, this.options);
+
+  int get connections => _connectors.length;
+
+  /// Completes [done] of the [index]-th connection.
+  void closeConnection(int index) => _dones[index].complete();
+
+  @override
+  Future<ClientTransportConnection> connect() {
+    final connector = SocketTransportConnector(host, port, options);
+    _connectors.add(connector);
+    _dones.add(Completer<void>());
+    return connector.connect();
+  }
+
+  @override
+  Future get done => _dones.last.future;
+
+  @override
+  void shutdown() => _connectors.last.shutdown();
+
+  @override
+  String get authority =>
+      SocketTransportConnector(host, port, options).authority;
+}
+
 Future<void> main() async {
   testTcpAndUds('client reconnects after the connection gets old', (
     address,
@@ -114,6 +150,48 @@ Future<void> main() async {
     );
     server.shutdown();
   });
+
+  testTcpAndUds(
+    'a late done of a replaced connection does not abandon the current one',
+    (address) async {
+      final server = grpc.Server.create(services: [TestService()]);
+      await server.serve(address: address, port: 0);
+
+      final options = grpc.ChannelOptions(
+        idleTimeout: Duration(minutes: 1),
+        connectionTimeout: Duration(milliseconds: 500),
+        credentials: grpc.ChannelCredentials.insecure(),
+      );
+      final connector = ManualDoneConnector(address, server.port!, options);
+      final channel = FixedConnectionClientChannel(
+        Http2ClientConnection.fromClientTransportConnector(connector, options),
+      );
+      final testClient = TestClient(channel);
+
+      expect(await testClient.stream(1).toList(), [1, 2, 3]);
+      // The first connection gets old, and the next call replaces it.
+      await Future.delayed(Duration(milliseconds: 600));
+      expect(await testClient.stream(1).toList(), [1, 2, 3]);
+      expect(connector.connections, 2);
+
+      // Only now does the first connection report that it is closed.
+      connector.closeConnection(0);
+      await Future.delayed(Duration(milliseconds: 50));
+
+      expect(await testClient.stream(1).toList(), [1, 2, 3]);
+      expect(
+        connector.connections,
+        2,
+        reason: 'the current connection must not have been abandoned',
+      );
+      expect(
+        channel.states.where((x) => x == grpc.ConnectionState.ready).length,
+        2,
+      );
+      await server.shutdown();
+      await channel.shutdown();
+    },
+  );
 
   testTcpAndUds('client reconnects when stream limit is used', (address) async {
     // client reconnect after setting stream limit.

@@ -11,6 +11,24 @@ In order to protect both you and ourselves, you will need to sign the
 [Contributor License
 Agreement](https://identity.linuxfoundation.org/projects/cncf).
 
+## Generative AI policy
+
+This repository follows the gRPC
+[Generative AI Policy](https://github.com/grpc/grpc-community/blob/master/CONTRIBUTING.md#generative-ai-policy)
+and the
+[Linux Foundation Generative AI Policy](https://www.linuxfoundation.org/legal/generative-ai),
+with one repository-specific exception regarding publishing via tools:
+
+Repository maintainers (listed in [MAINTAINERS.md](MAINTAINERS.md)) may use
+AI-assisted tools or agents to post pull requests, comments, or reviews to
+GitHub on their behalf, provided the maintainer has reviewed and explicitly
+approved the exact text and action beforehand and takes full responsibility for
+it.
+
+Unsupervised or autonomous agents are still not allowed to publish directly to
+this repository, and all contributors remain responsible for reviewing,
+understanding, and owning any AI-assisted code or communication they submit.
+
 ## Code style
 
 We follow the [Effective

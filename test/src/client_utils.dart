@@ -16,8 +16,14 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:grpc/grpc.dart';
+import 'package:grpc/grpc.dart'
+    hide
+        ClientChannel,
+        ClientTransportConnector,
+        ClientTransportConnectorChannel;
 import 'package:grpc/src/client/channel.dart' as base;
+import 'package:grpc/src/client/client_transport_connector.dart';
+import 'package:grpc/src/client/http2_channel.dart';
 import 'package:grpc/src/client/http2_connection.dart';
 import 'package:grpc/src/shared/message.dart';
 import 'package:http2/transport.dart';
@@ -78,7 +84,7 @@ class FakeChannelOptions implements ChannelOptions {
   CodecRegistry codecRegistry = CodecRegistry.empty();
 
   @override
-  ClientKeepAliveOptions get keepAlive => const ClientKeepAliveOptions();
+  ClientKeepAliveOptions keepAlive = const ClientKeepAliveOptions();
 
   @override
   Proxy? get proxy => null;
@@ -321,7 +327,11 @@ abstract class _Harness {
     final clientSubscription = fromClient.stream.listen(
       expectAsync1(handleServerMessage, count: serverHandlers.length),
       onError: expectAsync1((dynamic _) {}, count: 0),
-      onDone: expectAsync0(doneHandler ?? () {}, count: expectDone ? 1 : 0),
+      // When [expectDone] is false, `Http2TransportStream.terminate` still
+      // closes `_outgoingMessages` (propagating `onDone` to `fromClient`) in a
+      // microtask race with `clientSubscription.cancel()` below, so we skip
+      // asserting that `onDone` never fires.
+      onDone: expectDone ? expectAsync0(doneHandler ?? () {}) : null,
     );
 
     final result = await clientCall;

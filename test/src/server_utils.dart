@@ -15,8 +15,9 @@
 
 import 'dart:async';
 
-import 'package:grpc/grpc.dart';
+import 'package:grpc/grpc.dart' hide ConnectionServer, Server;
 import 'package:grpc/src/client/http2_connection.dart';
+import 'package:grpc/src/server/server.dart';
 import 'package:grpc/src/shared/message.dart';
 import 'package:http2/transport.dart';
 import 'package:test/test.dart';

@@ -1,5 +1,41 @@
-## 5.2.1-wip
+## 5.2.2-wip
 
+- Add conditional web stubs for native-only `dart:io` and `package:http2`
+  exports in `package:grpc/grpc.dart` and `package:grpc/grpc_connection_interface.dart`
+  so `package:grpc` is recognized as web and Wasm compatible on pub.dev
+  ([#780](https://github.com/grpc/grpc-dart/issues/780)).
+- Fix `StateError` crashes on abnormally closed HTTP/2 streams and cancelled or
+  completed `ClientCall` response subscriptions.
+- Fix client keepalive pings stopping for good after the transport stayed idle
+  longer than the remaining ping delay. The ping timer that fired while idle is
+  now dropped, so a new ping is scheduled when the transport goes active again
+  ([#840](https://github.com/grpc/grpc-dart/issues/840)).
+- Abandon a client connection that the server reset after a call had started:
+  `SocketTransportConnector.done` now completes when the incoming stream fails
+  or ends (and the socket is destroyed), and `Http2ClientConnection` also
+  abandons the connection when `done` completes with an error. Previously the
+  dead connection stayed in the channel and `ClientChannel.shutdown()` never
+  completed ([#865](https://github.com/grpc/grpc-dart/issues/865)).
+- `Http2ClientConnection` now abandons a connection on `done` only while it is
+  the current connection, so a late `done` of a connection that was already
+  replaced no longer abandons the new one. A connection that closes while it
+  is being set up (before it is stored) is rejected instead of being stored as
+  `ready`, which also left `ClientChannel.shutdown()` waiting forever
+  ([#865](https://github.com/grpc/grpc-dart/issues/865)).
+- Terminate the transport when a keepalive ping times out, instead of finishing
+  it: a graceful finish never ends the calls bound to a silently dead
+  connection, so they hung until the OS gave up on TCP
+  ([#829](https://github.com/grpc/grpc-dart/issues/829)). Pending keepalive pings
+  no longer surface an unhandled error when the transport is terminated
+  ([#738](https://github.com/grpc/grpc-dart/issues/738)).
+- The keepalive pings a transport that cannot open a stream, so a draining
+  transport or one at the peer's concurrent-stream limit is declared dead only
+  when it stops answering.
+- Fail client calls with a status that follows the HTTP/2 error code when their
+  connection fails, instead of `UNKNOWN`: `UNAVAILABLE` when the connection is
+  closed or broken, as on a keepalive timeout, so retry policies on
+  `UNAVAILABLE` pick them up, `RESOURCE_EXHAUSTED` on `ENHANCE_YOUR_CALM`, and
+  `INTERNAL` on a protocol error.
 - Fix `Server.shutdown()` never completing when a call ends while it runs:
   the shutdown cancelled every call that was still running, so a call that
   ended after it began - a unary call that answered, a response stream that
@@ -7,6 +43,13 @@
   ([#276](https://github.com/grpc/grpc-dart/issues/276)). The shutdown now lets
   the calls that run end, and completes once each has; a call that never ends
   by itself has to be ended before.
+
+## 5.2.1
+
+- Fix `HttpBasedAuthenticator.obtainAccessCredentials` getting permanently stuck
+  after a failed credential fetch by clearing the in-flight future and closing
+  the temporary `http.Client` on error.
+- Require `package:http2` `^3.2.0`.
 
 ## 5.2.0
 

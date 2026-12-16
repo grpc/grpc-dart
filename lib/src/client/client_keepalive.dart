@@ -78,6 +78,12 @@ final class Idle extends KeepAliveState {
               manager.sendPing,
             );
         return PingScheduled(timer, timeSinceFrame);
+      case KeepAliveEvent.sendPing:
+        // The ping timer that was scheduled before the transport went idle
+        // fired. No ping is sent while idle, but drop the fired timer so a new
+        // one is scheduled when the transport goes active again. Otherwise, no
+        // ping would ever be sent again.
+        return Idle(null, timeSinceFrame);
       default:
         return null;
     }
