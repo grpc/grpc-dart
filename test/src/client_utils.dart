@@ -84,7 +84,7 @@ class FakeChannelOptions implements ChannelOptions {
   CodecRegistry codecRegistry = CodecRegistry.empty();
 
   @override
-  ClientKeepAliveOptions get keepAlive => const ClientKeepAliveOptions();
+  ClientKeepAliveOptions keepAlive = const ClientKeepAliveOptions();
 
   @override
   Proxy? get proxy => null;

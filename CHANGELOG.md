@@ -22,6 +22,20 @@
   is being set up (before it is stored) is rejected instead of being stored as
   `ready`, which also left `ClientChannel.shutdown()` waiting forever
   ([#865](https://github.com/grpc/grpc-dart/issues/865)).
+- Terminate the transport when a keepalive ping times out, instead of finishing
+  it: a graceful finish never ends the calls bound to a silently dead
+  connection, so they hung until the OS gave up on TCP
+  ([#829](https://github.com/grpc/grpc-dart/issues/829)). Pending keepalive pings
+  no longer surface an unhandled error when the transport is terminated
+  ([#738](https://github.com/grpc/grpc-dart/issues/738)).
+- The keepalive pings a transport that cannot open a stream, so a draining
+  transport or one at the peer's concurrent-stream limit is declared dead only
+  when it stops answering.
+- Fail client calls with a status that follows the HTTP/2 error code when their
+  connection fails, instead of `UNKNOWN`: `UNAVAILABLE` when the connection is
+  closed or broken, as on a keepalive timeout, so retry policies on
+  `UNAVAILABLE` pick them up, `RESOURCE_EXHAUSTED` on `ENHANCE_YOUR_CALM`, and
+  `INTERNAL` on a protocol error.
 
 ## 5.2.1
 
