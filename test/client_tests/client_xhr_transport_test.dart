@@ -18,7 +18,6 @@ library;
 
 import 'dart:async';
 import 'dart:js_interop';
-import 'dart:typed_data';
 import 'package:async/async.dart';
 import 'package:grpc/src/client/call.dart';
 import 'package:grpc/src/client/transport/xhr_transport.dart';
@@ -277,9 +276,10 @@ void main() {
     await stream.terminate();
 
     final expectedData = frame(data);
-    verify(
-      connection.latestRequest.send(Uint8List.fromList(expectedData).toJS),
-    );
+    final captured =
+        verify(connection.latestRequest.send(captureAny)).captured.single
+            as JSUint8Array;
+    expect(captured.toDart, equals(expectedData));
   });
 
   test('Stream handles headers properly', () async {

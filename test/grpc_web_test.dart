@@ -228,8 +228,8 @@ class GrpcWebServer {
 
     final ports = await portCompleter.future;
 
-    final grpcPort = ports['grpcPort'];
-    final httpPort = ports['httpPort'];
+    final grpcPort = (ports['grpcPort'] as num).toInt();
+    final httpPort = (ports['httpPort'] as num).toInt();
 
     // Note: we would like to test https as well, but we can't easily do it
     // because browsers like chrome don't trust self-signed certificates by

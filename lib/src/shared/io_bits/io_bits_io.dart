@@ -13,4 +13,22 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-export 'dart:io' show HttpStatus, InternetAddress, X509Certificate;
+import 'dart:io' show SecurityContext;
+
+import '../security.dart' show createSecurityContext, supportedAlpnProtocols;
+
+export 'dart:io'
+    show HttpStatus, InternetAddress, SecurityContext, Socket, X509Certificate;
+
+SecurityContext createClientSecurityContext(
+  List<int>? certificateBytes,
+  String? password,
+) {
+  if (certificateBytes != null) {
+    return createSecurityContext(false)
+      ..setTrustedCertificatesBytes(certificateBytes, password: password);
+  }
+  final context = SecurityContext(withTrustedRoots: true);
+  context.setAlpnProtocols(supportedAlpnProtocols, false);
+  return context;
+}

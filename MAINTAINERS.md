@@ -7,6 +7,7 @@ for general contribution guidelines.
 
 ## Maintainers (in alphabetical order)
 - [mit-mit](https://github.com/mit-mit), Google LLC
+- [mosuem](https://github.com/mosuem), Google LLC
 - [nichite](https://github.com/nichite), Google LLC
 - [szakarias](https://github.com/szakarias), Google LLC
 - [sigurdm](https://github.com/sigurdm), Google LLC

@@ -70,19 +70,19 @@ jobs:
       - name: Install envoy
         if: ${{ matrix.platform == 'chrome' }}
         run: |
-          ENVOY_VERSION="1.19.0"
-          wget https://archive.tetratelabs.io/envoy/download/v${ENVOY_VERSION}/envoy-v${ENVOY_VERSION}-linux-amd64.tar.xz
-          tar -xf envoy-v${ENVOY_VERSION}-linux-amd64.tar.xz
-          chmod +x envoy-v${ENVOY_VERSION}-linux-amd64/bin/envoy
-          sudo mv envoy-v${ENVOY_VERSION}-linux-amd64/bin/envoy /usr/bin/envoy
-          rm -rf envoy-v${ENVOY_VERSION}-linux-amd64.tar.xz envoy-v${ENVOY_VERSION}-linux-amd64
-        env:
-          MATRIX_OS: ${{ matrix.os }}
+          ENVOY_VERSION="1.40.2"
+          curl -fsSL -o envoy "https://github.com/envoyproxy/envoy/releases/download/v${ENVOY_VERSION}/envoy-${ENVOY_VERSION}-linux-x86_64"
+          echo "1d64506e25c1844f146162ddb2ece7010fa4e784faddb40a079021491f1f03cc  envoy" | sha256sum -c -
+          chmod +x envoy
+          sudo mv envoy /usr/bin/envoy
         shell: bash
       - name: Install dependencies
         run: dart pub get
       - name: Run tests
         run: dart test --platform ${{ matrix.platform }}
+      - name: Run Wasm tests
+        if: ${{ matrix.platform == 'chrome' }}
+        run: dart test --platform chrome --compiler dart2wasm
       - name: Run vmservice test
         if: ${{ matrix.platform != 'chrome' }}
         run: dart run --enable-vm-service --timeline-streams=Dart test/timeline_test.dart 
