@@ -203,6 +203,46 @@ void main() {
     },
   );
 
+  group('A call on a failed HTTP/2 connection', () {
+    final cases = [
+      ('NO_ERROR', ErrorCode.NO_ERROR, StatusCode.unavailable),
+      ('CONNECT_ERROR', ErrorCode.CONNECT_ERROR, StatusCode.unavailable),
+      (
+        'ENHANCE_YOUR_CALM',
+        ErrorCode.ENHANCE_YOUR_CALM,
+        StatusCode.resourceExhausted,
+      ),
+      ('PROTOCOL_ERROR', ErrorCode.PROTOCOL_ERROR, StatusCode.internal),
+      ('INTERNAL_ERROR', ErrorCode.INTERNAL_ERROR, StatusCode.internal),
+      ('FLOW_CONTROL_ERROR', ErrorCode.FLOW_CONTROL_ERROR, StatusCode.internal),
+      ('FRAME_SIZE_ERROR', ErrorCode.FRAME_SIZE_ERROR, StatusCode.internal),
+      ('COMPRESSION_ERROR', ErrorCode.COMPRESSION_ERROR, StatusCode.internal),
+    ];
+
+    for (final (name, errorCode, statusCode) in cases) {
+      final codeName = GrpcError.custom(statusCode).codeName;
+      test('fails as $codeName on $name', () async {
+        final connectionError = TransportConnectionException(
+          errorCode,
+          'Connection is being forcefully terminated.',
+        );
+
+        void handleRequest(_) {
+          harness.toClient.addError(connectionError);
+        }
+
+        await harness.runFailureTest(
+          clientCall: harness.client.unary(dummyValue),
+          expectedException: GrpcError.custom(
+            statusCode,
+            connectionError.toString(),
+          ),
+          serverHandlers: [handleRequest],
+        );
+      });
+    }
+  });
+
   test(
     'HTTP/2 stream onTerminated cancels outgoing subscription cleanly',
     () async {

@@ -31,9 +31,11 @@
 - The keepalive pings a transport that cannot open a stream, so a draining
   transport or one at the peer's concurrent-stream limit is declared dead only
   when it stops answering.
-- Fail client calls with `UNAVAILABLE` instead of `UNKNOWN` when their HTTP/2
-  connection fails, as on a keepalive timeout, so retry policies on
-  `UNAVAILABLE` pick them up.
+- Fail client calls with a status that follows the HTTP/2 error code when their
+  connection fails, instead of `UNKNOWN`: `UNAVAILABLE` when the connection is
+  closed or broken, as on a keepalive timeout, so retry policies on
+  `UNAVAILABLE` pick them up, `RESOURCE_EXHAUSTED` on `ENHANCE_YOUR_CALM`, and
+  `INTERNAL` on a protocol error.
 
 ## 5.2.1
 

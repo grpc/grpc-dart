@@ -78,6 +78,7 @@ void main() {
 
   tearDown(() async {
     await fakeChannel.shutdown();
+    await unresponsiveChannel.terminate();
     await server.shutdown();
   });
 
@@ -146,7 +147,7 @@ void main() {
       // the keepalive declared dead: it must fail rather than wait for an
       // answer that cannot come, and fail as retryable.
       expect(
-        await failure.future.timeout(timeout * 4),
+        await failure.future.timeout(Duration(seconds: 2)),
         isA<GrpcError>().having(
           (error) => error.code,
           'code',

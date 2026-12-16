@@ -43,7 +43,7 @@ class Http2TransportStream extends GrpcTransportStream {
   ) : incomingMessages = _transportStream.incomingMessages
           .transform(GrpcHttpDecoder(forResponse: true))
           .transform(grpcDecompressor(codecRegistry: codecRegistry))
-          .transform(_connectionErrorsAsUnavailable) {
+          .transform(_connectionErrorsAsGrpcErrors) {
     _outgoingSubscription = _outgoingMessages.stream
         .map((payload) => frame(payload, compression))
         .map<StreamMessage>((bytes) => DataStreamMessage(bytes))
@@ -75,19 +75,29 @@ class Http2TransportStream extends GrpcTransportStream {
     }
   }
 
-  // A connection error, such as the keepalive terminating the transport, fails
-  // every stream on it, and the call can be retried on a new connection:
+  // A connection error fails every stream on the connection, and its HTTP/2
+  // error code says whether a retry on a new connection can succeed. A closed
+  // or broken connection, such as the keepalive terminating the transport, is
   // UNAVAILABLE, as the gRPC status codes list for a keepalive watchdog
-  // timeout, instead of the UNKNOWN the call would map it to.
-  static final _connectionErrorsAsUnavailable =
+  // timeout. A peer over one of this side's limits is RESOURCE_EXHAUSTED, and
+  // a protocol violation INTERNAL, as PROTOCOL-HTTP2.md maps them.
+  static final _connectionErrorsAsGrpcErrors =
       StreamTransformer<GrpcMessage, GrpcMessage>.fromHandlers(
         handleError: (error, stackTrace, sink) => sink.addError(
-          error is TransportConnectionException
-              ? GrpcError.unavailable(error.toString())
-              : error,
+          error is TransportConnectionException ? _grpcErrorFor(error) : error,
           stackTrace,
         ),
       );
+
+  static GrpcError _grpcErrorFor(TransportConnectionException error) =>
+      switch (error.errorCode) {
+        ErrorCode.NO_ERROR ||
+        ErrorCode.CONNECT_ERROR => GrpcError.unavailable(error.toString()),
+        ErrorCode.ENHANCE_YOUR_CALM => GrpcError.resourceExhausted(
+          error.toString(),
+        ),
+        _ => GrpcError.internal(error.toString()),
+      };
 
   @override
   Future<void> terminate() async {
