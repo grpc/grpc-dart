@@ -36,6 +36,13 @@
   closed or broken, as on a keepalive timeout, so retry policies on
   `UNAVAILABLE` pick them up, `RESOURCE_EXHAUSTED` on `ENHANCE_YOUR_CALM`, and
   `INTERNAL` on a protocol error.
+- Fix `Server.shutdown()` never completing when a call ends while it runs:
+  the shutdown cancelled every call that was still running, so a call that
+  ended after it began - a unary call that answered, a response stream that
+  closed - never sent its trailers, and its connection waited for it forever
+  ([#276](https://github.com/grpc/grpc-dart/issues/276)). The shutdown now lets
+  the calls that run end, and completes once each has; a call that never ends
+  by itself has to be ended before.
 
 ## 5.2.1
 
