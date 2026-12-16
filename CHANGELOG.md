@@ -36,6 +36,11 @@
   closed or broken, as on a keepalive timeout, so retry policies on
   `UNAVAILABLE` pick them up, `RESOURCE_EXHAUSTED` on `ENHANCE_YOUR_CALM`, and
   `INTERNAL` on a protocol error.
+- Fix the server never reading the request body of a call it refuses before
+  the handler runs - an interceptor's error, an unknown path - which kept the
+  body's bytes out of the connection's flow-control window, so a long-lived
+  channel stalled once it was used up
+  ([#843](https://github.com/grpc/grpc-dart/issues/843)).
 
 ## 5.2.1
 
