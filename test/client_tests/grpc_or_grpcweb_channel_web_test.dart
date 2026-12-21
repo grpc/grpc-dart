@@ -15,9 +15,10 @@
 @TestOn('browser')
 library;
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc_or_grpcweb.dart';
 import 'package:grpc/grpc_web.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 const host = 'example.com';
 const port = 0;
@@ -29,18 +30,15 @@ void main() {
       port: port,
       transportSecure: true,
     );
-    expect(channel is GrpcWebClientChannel, isTrue);
-    final webChannel = channel as GrpcWebClientChannel;
-    expect(
-      webChannel.uri,
-      equals(Uri(host: host, port: port, scheme: 'https')),
-    );
+    check(channel)
+        .isA<GrpcWebClientChannel>()
+        .has('uri', (c) => c.uri)
+        .equals(Uri(host: host, port: port, scheme: 'https'));
   });
 
   test('Constructor grpc on web throws UnsupportedError', () {
-    expect(
+    check(
       () => GrpcOrGrpcWebClientChannel.grpc(host, port: port),
-      throwsUnsupportedError,
-    );
+    ).throws<UnsupportedError>();
   });
 }

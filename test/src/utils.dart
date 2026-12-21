@@ -15,10 +15,10 @@
 
 import 'dart:convert';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/src/shared/message.dart';
 import 'package:grpc/src/shared/streams.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
 
 typedef MessageHandler = void Function(StreamMessage message);
 
@@ -37,19 +37,19 @@ void validateRequestHeaders(
   String? timeout,
   Map<String, String>? customHeaders,
 }) {
-  expect(headers[':method'], 'POST');
-  expect(headers[':scheme'], 'https');
+  check(headers[':method']).equals('POST');
+  check(headers[':scheme']).equals('https');
   if (path != null) {
-    expect(headers[':path'], path);
+    check(headers[':path']).equals(path);
   }
-  expect(headers[':authority'], authority);
-  expect(headers['grpc-timeout'], timeout);
-  expect(headers['content-type'], 'application/grpc');
-  expect(headers['te'], 'trailers');
-  expect(headers['user-agent'], startsWith('grpc-dart/'));
+  check(headers[':authority']).equals(authority);
+  check(headers['grpc-timeout']).equals(timeout);
+  check(headers['content-type']).equals('application/grpc');
+  check(headers['te']).equals('trailers');
+  check(headers['user-agent']).isNotNull().startsWith('grpc-dart/');
 
   customHeaders?.forEach((key, value) {
-    expect(headers[key], value);
+    check(headers[key]).equals(value);
   });
 }
 
@@ -59,14 +59,14 @@ void validateResponseHeaders(
   bool allowTrailers = false,
   Map<String, String>? customHeaders,
 }) {
-  expect(headers[':status'], '200');
-  expect(headers['content-type'], startsWith('application/grpc'));
+  check(headers[':status']).equals('200');
+  check(headers['content-type']).isNotNull().startsWith('application/grpc');
   if (!allowTrailers) {
-    expect(headers.containsKey('grpc-status'), isFalse);
-    expect(headers.containsKey('grpc-message'), isFalse);
+    check(headers.containsKey('grpc-status')).isFalse;
+    check(headers.containsKey('grpc-message')).isFalse;
   }
   customHeaders?.forEach((key, value) {
-    expect(headers[key], value);
+    check(headers[key]).equals(value);
   });
 }
 
@@ -76,12 +76,12 @@ void validateResponseTrailers(
   String? message,
   Map<String, String>? customTrailers,
 }) {
-  expect(trailers['grpc-status'], '$status');
+  check(trailers['grpc-status']).equals('$status');
   if (message != null) {
-    expect(trailers['grpc-message'], message);
+    check(trailers['grpc-message']).equals(message);
   }
   customTrailers?.forEach((key, value) {
-    expect(trailers[key], value);
+    check(trailers[key]).equals(value);
   });
 }
 
@@ -89,20 +89,20 @@ GrpcMetadata validateMetadataMessage(
   StreamMessage message, {
   bool endStream = false,
 }) {
-  expect(message, TypeMatcher<HeadersStreamMessage>());
-  expect(message.endStream, endStream);
+  check(message).isA<HeadersStreamMessage>();
+  check(message.endStream).equals(endStream);
 
   final decoded = GrpcHttpDecoder().convert(message);
-  expect(decoded, TypeMatcher<GrpcMetadata>());
+  check(decoded).isA<GrpcMetadata>();
   return decoded as GrpcMetadata;
 }
 
 GrpcData validateDataMessage(StreamMessage message, {bool endStream = false}) {
-  expect(message, TypeMatcher<DataStreamMessage>());
-  expect(message.endStream, endStream);
+  check(message).isA<DataStreamMessage>();
+  check(message.endStream).equals(endStream);
 
   final decoded = GrpcHttpDecoder().convert(message);
-  expect(decoded, TypeMatcher<GrpcData>());
+  check(decoded).isA<GrpcData>();
   return decoded as GrpcData;
 }
 

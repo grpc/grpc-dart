@@ -22,11 +22,12 @@ library;
 import 'dart:async';
 import 'dart:developer' as dev;
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart';
 import 'package:grpc/src/client/channel.dart' hide ClientChannel;
 import 'package:grpc/src/client/connection.dart';
 import 'package:grpc/src/client/http2_connection.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 import 'package:vm_service/vm_service.dart';
 import 'package:vm_service/vm_service_io.dart';
 
@@ -105,53 +106,54 @@ Future<VmService> testee() async {
 
 void checkStartEvent(List<Map> events) {
   final e = events.where((e) => e['ph'] == 'b').toList();
-  expect(e.length, 2);
+  check(e.length).equals(2);
 
-  expect(e[0]['name'], 'gRPC Request: $path');
-  expect(e[0]['args']['method'], equals(path));
+  check(e[0]['name']).equals('gRPC Request: $path');
+  check(e[0]['args']['method']).equals(path);
 
-  expect(e[1]['name'], 'gRPC Response');
+  check(e[1]['name']).equals('gRPC Response');
 }
 
 void checkSendEvent(List<Map> events) {
   final e = events.firstWhere((e) => e['name'] == 'Request sent');
-  expect(e['args']['metadata'], isNotNull);
+  check(e['args']['metadata']).isNotNull();
 }
 
 void checkWriteEvent(List<Map> events) {
   final e = events.firstWhere((e) => e['name'] == 'Data sent');
-  expect(e['args']['data'], isNotNull);
-  expect(e['args']['data'], equals('1'));
+  check(e['args']['data']).isNotNull();
+  check(e['args']['data']).equals('1');
 }
 
 void checkReceiveEvent(List<Map> events) {
   events = events.where((e) => e['name'] == 'Data received').toList();
-  expect(events.length, equals(3));
+  check(events.length).equals(3);
   var sum = 0;
   for (final e in events) {
     // 3 elements are 1, 2 and 3.
     sum |= 1 << int.parse(e['args']['data']);
   }
-  expect(sum, equals(14));
+  check(sum).equals(14);
 }
 
 void checkReceiveMetaDataEvent(List<Map> events) {
   events = events.where((e) => e['name'] == 'Metadata received').toList();
-  expect(events.length, equals(2));
+  check(events.length).equals(2);
   for (final e in events) {
     if (e['args']['headers'] != null) {
       final header = e['args']['headers'];
-      expect(header, contains('status: 200'));
-      expect(header, contains('content-type: application/grpc'));
+      check(header).isA<String>()
+        ..contains('status: 200')
+        ..contains('content-type: application/grpc');
     } else {
-      expect(e['args']['trailers'], contains('grpc-status: 0'));
+      check(e['args']['trailers']).isA<String>().contains('grpc-status: 0');
     }
   }
 }
 
 void checkFinishEvent(List<Map> events) {
   final e = events.where((e) => e['ph'] == 'e').toList();
-  expect(e.length, 2);
+  check(e.length).equals(2);
 }
 
 void main(List<String> args) {

@@ -15,9 +15,10 @@
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 import '../src/client_utils.dart';
 import '../src/utils.dart';
@@ -98,7 +99,7 @@ void main() {
 
     void handleRequest(StreamMessage message) {
       final data = validateDataMessage(message);
-      expect(mockDecode(data.data), requestValue);
+      check(mockDecode(data.data)).equals(requestValue);
 
       harness
         ..sendResponseHeader()
@@ -130,7 +131,7 @@ void main() {
 
     void handleRequest(StreamMessage message) {
       final data = validateDataMessage(message);
-      expect(mockDecode(data.data), requestValue);
+      check(mockDecode(data.data)).equals(requestValue);
 
       harness
         ..sendResponseHeader()
@@ -165,7 +166,7 @@ void main() {
 
     void handleRequest(StreamMessage message) {
       final data = validateDataMessage(message);
-      expect(mockDecode(data.data), requests[index]);
+      check(mockDecode(data.data)).equals(requests[index]);
 
       if (index == 0) {
         harness.sendResponseHeader();
@@ -207,7 +208,7 @@ void main() {
 
     void handleRequest(StreamMessage message) {
       final data = validateDataMessage(message);
-      expect(mockDecode(data.data), requests[index]);
+      check(mockDecode(data.data)).equals(requests[index]);
 
       if (index == 0) {
         harness.sendResponseHeader();

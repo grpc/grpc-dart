@@ -16,9 +16,10 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/src/client/transport/web_streams.dart';
 import 'package:grpc/src/shared/message.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 void main() {
   test('decoding an empty repeated', () async {
@@ -31,6 +32,6 @@ void main() {
                 )
                 .first
             as GrpcData;
-    expect(data.data, []);
+    check(data.data).isEmpty;
   });
 }

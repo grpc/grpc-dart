@@ -18,13 +18,14 @@ library;
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart' as grpc;
 import 'package:grpc/src/client/channel.dart';
 import 'package:grpc/src/client/client_transport_connector.dart';
 import 'package:grpc/src/client/connection.dart';
 import 'package:grpc/src/client/http2_connection.dart';
 import 'package:http2/http2.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 import 'common.dart';
 
@@ -141,13 +142,12 @@ Future<void> main() async {
     );
 
     final testClient = TestClient(channel);
-    expect(await testClient.stream(1).toList(), [1, 2, 3]);
+    check(await testClient.stream(1).toList()).deepEquals([1, 2, 3]);
     await Future.delayed(Duration(milliseconds: 200));
-    expect(await testClient.stream(1).toList(), [1, 2, 3]);
-    expect(
+    check(await testClient.stream(1).toList()).deepEquals([1, 2, 3]);
+    check(
       channel.states.where((x) => x == grpc.ConnectionState.ready).length,
-      2,
-    );
+    ).equals(2);
     server.shutdown();
   });
 
@@ -168,26 +168,24 @@ Future<void> main() async {
       );
       final testClient = TestClient(channel);
 
-      expect(await testClient.stream(1).toList(), [1, 2, 3]);
+      check(await testClient.stream(1).toList()).deepEquals([1, 2, 3]);
       // The first connection gets old, and the next call replaces it.
       await Future.delayed(Duration(milliseconds: 600));
-      expect(await testClient.stream(1).toList(), [1, 2, 3]);
-      expect(connector.connections, 2);
+      check(await testClient.stream(1).toList()).deepEquals([1, 2, 3]);
+      check(connector.connections).equals(2);
 
       // Only now does the first connection report that it is closed.
       connector.closeConnection(0);
       await Future.delayed(Duration(milliseconds: 50));
 
-      expect(await testClient.stream(1).toList(), [1, 2, 3]);
-      expect(
+      check(await testClient.stream(1).toList()).deepEquals([1, 2, 3]);
+      check(
+        because: 'the current connection must not have been abandoned',
         connector.connections,
-        2,
-        reason: 'the current connection must not have been abandoned',
-      );
-      expect(
+      ).equals(2);
+      check(
         channel.states.where((x) => x == grpc.ConnectionState.ready).length,
-        2,
-      );
+      ).equals(2);
       await server.shutdown();
       await channel.shutdown();
     },
@@ -216,12 +214,22 @@ Future<void> main() async {
     final testClient = TestClient(channel);
 
     await Future.wait(<Future>[
-      expectLater(testClient.stream(1).toList(), completion([1, 2, 3])),
-      expectLater(testClient.stream(1).toList(), completion([1, 2, 3])),
-      expectLater(testClient.stream(1).toList(), completion([1, 2, 3])),
-      expectLater(testClient.stream(1).toList(), completion([1, 2, 3])),
+      check(
+        testClient.stream(1).toList(),
+      ).completes(.it()..deepEquals([1, 2, 3])),
+      check(
+        testClient.stream(1).toList(),
+      ).completes(.it()..deepEquals([1, 2, 3])),
+      check(
+        testClient.stream(1).toList(),
+      ).completes(.it()..deepEquals([1, 2, 3])),
+      check(
+        testClient.stream(1).toList(),
+      ).completes(.it()..deepEquals([1, 2, 3])),
     ]);
-    expect(states.where((x) => x == grpc.ConnectionState.ready).length, 2);
+    check(
+      states.where((x) => x == grpc.ConnectionState.ready).length,
+    ).equals(2);
     server.shutdown();
   });
 }

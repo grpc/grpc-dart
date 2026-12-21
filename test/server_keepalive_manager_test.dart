@@ -15,9 +15,10 @@
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:grpc/src/server/server_keepalive.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 void main() {
   late StreamController pingStream;
@@ -64,12 +65,12 @@ void main() {
         pingStream.sink.add(null);
       }
       async.elapse(timeAfterPing);
-      expect(goAway, false);
+      check(goAway).isFalse;
 
       // Send another bad ping; that's one too many!
       pingStream.sink.add(null);
       async.elapse(timeAfterPing);
-      expect(goAway, true);
+      check(goAway).isTrue;
     });
   });
   test(
@@ -91,7 +92,7 @@ void main() {
           pingStream.sink.add(null);
         }
         async.elapse(timeAfterPing);
-        expect(goAway, false);
+        check(goAway).isFalse;
       });
     },
   );
@@ -109,7 +110,7 @@ void main() {
         pingStream.sink.add(null);
       }
       async.elapse(timeAfterPing);
-      expect(goAway, false);
+      check(goAway).isFalse;
 
       // Sending data resets the bad ping count
       dataStream.add(null);
@@ -124,12 +125,12 @@ void main() {
         pingStream.sink.add(null);
       }
       async.elapse(timeAfterPing);
-      expect(goAway, false);
+      check(goAway).isFalse;
 
       // Send another bad ping; that's one too many!
       pingStream.sink.add(null);
       async.elapse(timeAfterPing);
-      expect(goAway, true);
+      check(goAway).isTrue;
     });
   });
 }

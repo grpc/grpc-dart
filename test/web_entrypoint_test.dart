@@ -18,72 +18,65 @@ library;
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart';
 import 'package:grpc/grpc_connection_interface.dart' as connection_interface;
 import 'package:grpc/grpc_or_grpcweb.dart';
 import 'package:http2/transport.dart' show DataStreamMessage, StreamMessage;
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 void main() {
   test('package:grpc/grpc.dart can be imported on the web', () {
-    expect(supportedAlpnProtocols, ['grpc-exp', 'h2']);
+    check(supportedAlpnProtocols).deepEquals(['grpc-exp', 'h2']);
     const options = ChannelOptions();
-    expect(options.credentials.isSecure, isTrue);
-    expect(const ChannelCredentials.insecure().securityContext, isNull);
-    expect(
+    check(options.credentials.isSecure).isTrue;
+    check(const ChannelCredentials.insecure().securityContext).isNull;
+    check(
       () => const ChannelCredentials.secure().securityContext,
-      throwsUnsupportedError,
-    );
-    expect(() => createSecurityContext(false), throwsUnsupportedError);
-    expect(() => ClientChannel('localhost'), throwsUnsupportedError);
-    expect(
+    ).throws<UnsupportedError>();
+    check(() => createSecurityContext(false)).throws<UnsupportedError>();
+    check(() => ClientChannel('localhost')).throws<UnsupportedError>();
+    check(
       () => connection_interface.ClientChannel('localhost'),
-      throwsUnsupportedError,
-    );
-    expect(() => Server.create(services: []), throwsUnsupportedError);
-    expect(() => ConnectionServer([]), throwsUnsupportedError);
-    expect(ServerLocalCredentials.new, throwsUnsupportedError);
-    expect(ServerTlsCredentials.new, throwsUnsupportedError);
-    expect(ComputeEngineAuthenticator.new, throwsUnsupportedError);
-    expect(() => ServiceAccountAuthenticator('{}', []), throwsUnsupportedError);
-    expect(
+    ).throws<UnsupportedError>();
+    check(() => Server.create(services: [])).throws<UnsupportedError>();
+    check(() => ConnectionServer([])).throws<UnsupportedError>();
+    check(ServerLocalCredentials.new).throws<UnsupportedError>();
+    check(ServerTlsCredentials.new).throws<UnsupportedError>();
+    check(ComputeEngineAuthenticator.new).throws<UnsupportedError>();
+    check(
+      () => ServiceAccountAuthenticator('{}', []),
+    ).throws<UnsupportedError>();
+    check(
       () => ServiceAccountAuthenticator.fromJson({}, []),
-      throwsUnsupportedError,
-    );
-    expect(
+    ).throws<UnsupportedError>();
+    check(
       () => applicationDefaultCredentialsAuthenticator([]),
-      throwsUnsupportedError,
-    );
-    expect(GrpcHttpEncoder.new, throwsUnsupportedError);
-    expect(
+    ).throws<UnsupportedError>();
+    check(GrpcHttpEncoder.new).throws<UnsupportedError>();
+    check(
       () => GrpcHttpEncoder().convert(GrpcData([], isCompressed: false)),
-      throwsUnsupportedError,
-    );
+    ).throws<UnsupportedError>();
     final controller = StreamController<GrpcMessage>.broadcast();
     addTearDown(controller.close);
-    expect(GrpcHttpDecoder.new, throwsUnsupportedError);
-    expect(
+    check(GrpcHttpDecoder.new).throws<UnsupportedError>();
+    check(
       () => Stream<StreamMessage>.empty().transform(GrpcHttpDecoder()),
-      throwsUnsupportedError,
-    );
-    expect(
+    ).throws<UnsupportedError>();
+    check(
       () => GrpcHttpDecoder().bind(const Stream<StreamMessage>.empty()),
-      throwsUnsupportedError,
-    );
-    expect(
+    ).throws<UnsupportedError>();
+    check(
       () => GrpcHttpDecoder().convert(DataStreamMessage([])),
-      throwsUnsupportedError,
-    );
-    expect(
+    ).throws<UnsupportedError>();
+    check(
       () => GrpcHttpDecoder().startChunkedConversion(controller.sink),
-      throwsUnsupportedError,
-    );
-    expect(
+    ).throws<UnsupportedError>();
+    check(
       () => connection_interface.GrpcHttpDecoder().startChunkedConversion(
         controller.sink,
       ),
-      throwsUnsupportedError,
-    );
+    ).throws<UnsupportedError>();
   });
 
   test('GrpcOrGrpcWebClientChannel can be constructed on the web', () {
@@ -92,6 +85,6 @@ void main() {
       port: 443,
       transportSecure: true,
     );
-    expect(channel, isNotNull);
+    check(channel).isNotNull();
   });
 }

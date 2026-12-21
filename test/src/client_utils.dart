@@ -16,6 +16,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart'
     hide
         ClientChannel,
@@ -29,7 +30,7 @@ import 'package:grpc/src/shared/message.dart';
 import 'package:http2/transport.dart';
 import 'package:mockito/annotations.dart';
 import 'package:mockito/mockito.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync0, expectAsync1, fail;
 
 import 'client_utils.mocks.dart';
 import 'utils.dart';
@@ -305,7 +306,7 @@ abstract class _Harness {
     final ActiveStateHandler handler = verify(
       transport.onActiveStateChanged = captureAny,
     ).captured.single;
-    expect(handler, isNotNull);
+    check(handler).isNotNull();
     handler(false);
   }
 
@@ -336,7 +337,11 @@ abstract class _Harness {
 
     final result = await clientCall;
     if (expectedResult != null) {
-      expect(result, expectedResult);
+      if (result is Iterable && expectedResult is Iterable) {
+        check(result).deepEquals(expectedResult);
+      } else {
+        check(result).equals(expectedResult);
+      }
     }
 
     final List<Header> capturedHeaders = verify(
@@ -369,11 +374,11 @@ abstract class _Harness {
       await future;
       fail('Did not throw');
     } catch (e, st) {
-      expect(e, exception);
-      expect(st, isNot(equals(StackTrace.current)));
+      check(e).equals(exception);
+      check(st).not(.it()..equals(StackTrace.current));
       if (expectedCustomTrailers != null) {
         if (e is GrpcError) {
-          expect(e.trailers, expectedCustomTrailers);
+          check(e.trailers).isNotNull().deepEquals(expectedCustomTrailers);
         } else {
           fail('$e is not a GrpcError');
         }

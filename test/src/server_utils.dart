@@ -15,12 +15,13 @@
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart' hide ConnectionServer, Server;
 import 'package:grpc/src/client/http2_connection.dart';
 import 'package:grpc/src/server/server.dart';
 import 'package:grpc/src/shared/message.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync0, expectAsync1, fail;
 
 import 'utils.dart';
 
@@ -333,7 +334,9 @@ abstract class _Harness {
     var responseIndex = 0;
     void handleResponse(StreamMessage message) {
       final response = validateDataMessage(message);
-      expect(mockDecode(response.data), expectedResponses[responseIndex++]);
+      check(
+        mockDecode(response.data),
+      ).equals(expectedResponses[responseIndex++]);
     }
 
     void handleTrailer(StreamMessage message) {

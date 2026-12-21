@@ -19,11 +19,12 @@ library;
 import 'dart:async';
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart';
 import 'package:grpc/src/client/channel.dart' hide ClientChannel;
 import 'package:grpc/src/client/connection.dart';
 import 'package:grpc/src/client/http2_connection.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 import 'common.dart';
 
@@ -79,7 +80,7 @@ class TestService extends Service {
 
   void checkMetadata(Map<String, String>? metadata) {
     if (expectedAuthority != null) {
-      expect(metadata![':authority'], equals(expectedAuthority));
+      check(metadata![':authority']).equals(expectedAuthority);
     }
   }
 }
@@ -130,11 +131,9 @@ Future<void> main() async {
       ),
     );
     final testClient = TestClient(channel);
-    expect(await testClient.stream(TestService.requestFiniteStream).toList(), [
-      1,
-      2,
-      3,
-    ]);
+    check(
+      await testClient.stream(TestService.requestFiniteStream).toList(),
+    ).deepEquals([1, 2, 3]);
     server.shutdown();
   });
 
@@ -153,11 +152,9 @@ Future<void> main() async {
       ),
     );
     final testClient = TestClient(channel);
-    expect(await testClient.stream(TestService.requestFiniteStream).toList(), [
-      1,
-      2,
-      3,
-    ]);
+    check(
+      await testClient.stream(TestService.requestFiniteStream).toList(),
+    ).deepEquals([1, 2, 3]);
     server.shutdown();
   });
 
@@ -181,15 +178,14 @@ Future<void> main() async {
       ),
     );
     final testClient = TestClient(channel);
-    expect(
+    check(
       await testClient
           .stream(
             TestService.requestFiniteStream,
             options: CallOptions(compression: const GzipCodec()),
           )
           .toList(),
-      [1, 2, 3],
-    );
+    ).deepEquals([1, 2, 3]);
     await server.shutdown();
   });
 
@@ -218,11 +214,9 @@ Future<void> main() async {
       ),
     );
     final testClient = TestClient(channel);
-    expect(await testClient.stream(TestService.requestFiniteStream).toList(), [
-      1,
-      2,
-      3,
-    ]);
+    check(
+      await testClient.stream(TestService.requestFiniteStream).toList(),
+    ).deepEquals([1, 2, 3]);
     server.shutdown();
   });
 
@@ -240,10 +234,9 @@ Future<void> main() async {
       ),
     );
     final testClient = TestClient(channel);
-    await expectLater(
+    await check(
       testClient.stream(TestService.requestFiniteStream).toList(),
-      throwsA(isA<GrpcError>()),
-    );
+    ).throws<GrpcError>();
     await server.shutdown();
   });
 
@@ -259,7 +252,9 @@ Future<void> main() async {
       ),
     );
     final testClient = TestClient(channel);
-    expect(await testClient.stream(TestService.requestInfiniteStream).first, 1);
+    check(
+      await testClient.stream(TestService.requestInfiniteStream).first,
+    ).equals(1);
     await channel.shutdown();
     await server.shutdown();
   });
@@ -276,21 +271,14 @@ Future<void> main() async {
       ),
     );
     final testClient = TestClient(channel);
-    await expectLater(
+    await check(
       testClient.stream(TestService.requestFiniteStream).toList(),
-      throwsA(
-        predicate<GrpcError>((e) {
-          final trailers = e.trailers;
-          if (trailers == null || trailers.length != 2) return false;
-          final entries = trailers.entries.toList();
-          final isOk =
-              entries[0].key == 'key1' &&
-              entries[0].value == 'value1' &&
-              entries[1].key == 'key2' &&
-              entries[1].value == 'value2';
-          return isOk;
-        }),
-      ),
+    ).throws<GrpcError>(
+      .it()
+        ..has(
+          'trailers',
+          (e) => e.trailers,
+        ).isNotNull().deepEquals({'key1': 'value1', 'key2': 'value2'}),
     );
     await server.shutdown();
   });

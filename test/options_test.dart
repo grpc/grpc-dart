@@ -17,10 +17,9 @@ library;
 
 import 'dart:io';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/src/client/transport/http2_credentials.dart';
-import 'package:test/test.dart';
-
-const isTlsException = TypeMatcher<TlsException>();
+import 'package:test/scaffolding.dart';
 
 void main() {
   group('Certificates', () {
@@ -30,19 +29,19 @@ void main() {
       final missingPassword = ChannelCredentials.secure(
         certificates: certificates,
       );
-      expect(() => missingPassword.securityContext, throwsA(isTlsException));
+      check(() => missingPassword.securityContext).throws<TlsException>();
 
       final wrongPassword = ChannelCredentials.secure(
         certificates: certificates,
         password: 'wrong',
       );
-      expect(() => wrongPassword.securityContext, throwsA(isTlsException));
+      check(() => wrongPassword.securityContext).throws<TlsException>();
 
       final correctPassword = ChannelCredentials.secure(
         certificates: certificates,
         password: 'correct',
       );
-      expect(correctPassword.securityContext, isNotNull);
+      check(correctPassword.securityContext).isNotNull();
     });
   });
 }

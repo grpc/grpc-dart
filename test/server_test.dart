@@ -17,9 +17,11 @@ library;
 
 import 'dart:async';
 
+import 'package:checks/checks.dart';
 import 'package:grpc/grpc.dart';
 import 'package:http2/transport.dart';
-import 'package:test/test.dart';
+import 'package:test/expect.dart' show expectAsync0, expectAsync1, expectAsync2;
+import 'package:test/scaffolding.dart';
 
 import 'src/server_utils.dart';
 
@@ -40,7 +42,7 @@ void main() {
     const expectedRequest = 5;
     const expectedResponse = 7;
     Future<int> methodHandler(ServiceCall call, Future<int> request) async {
-      expect(await request, expectedRequest);
+      check(await request).equals(expectedRequest);
       return expectedResponse;
     }
 
@@ -54,7 +56,7 @@ void main() {
     const expectedRequests = [5, 3, 17];
     const expectedResponse = 12;
     Future<int> methodHandler(ServiceCall call, Stream<int> request) async {
-      expect(await request.toList(), expectedRequests);
+      check(await request.toList()).deepEquals(expectedRequests);
       return expectedResponse;
     }
 
@@ -69,7 +71,7 @@ void main() {
     const expectedResponses = [7, 9, 1];
 
     Stream<int> methodHandler(ServiceCall call, Future<int> request) async* {
-      expect(await request, expectedRequest);
+      check(await request).equals(expectedRequest);
       for (final value in expectedResponses) {
         yield value;
       }
@@ -131,7 +133,7 @@ void main() {
         return result;
       } catch (caughtError) {
         try {
-          expect(caughtError, expectedError);
+          check(caughtError).equals(expectedError);
         } catch (failure, stack) {
           registerException(failure, stack);
         }
@@ -152,7 +154,7 @@ void main() {
         registerException('Did not throw');
       } catch (caughtError) {
         try {
-          expect(caughtError, expectedError);
+          check(caughtError).equals(expectedError);
         } catch (failure, stack) {
           registerException(failure, stack);
         }
@@ -269,8 +271,8 @@ void main() {
         return result;
       } catch (caughtError) {
         try {
-          expect(caughtError, GrpcError.cancelled('Cancelled'));
-          expect(call.isCanceled, isTrue);
+          check(caughtError).equals(GrpcError.cancelled('Cancelled'));
+          check(call.isCanceled).isTrue;
           success.complete(true);
         } catch (failure, stack) {
           registerException(failure, stack);
@@ -288,14 +290,14 @@ void main() {
       ..fromServer.stream.listen(
         expectAsync1((_) {}, count: 0),
         onError: expectAsync1((dynamic error) {
-          expect(error, 'TERMINATED');
+          check(error).equals('TERMINATED');
         }, count: 1),
         onDone: expectAsync0(() {}, count: 1),
       )
       ..sendRequestHeader('/Test/Unary')
       ..toServer.addError('CANCEL');
 
-    expect(await success.future, isTrue);
+    check(await success.future).isTrue;
     await harness.toServer.close();
     await harness.fromServer.done;
   });
@@ -318,7 +320,7 @@ void main() {
       const expectedRequest = 5;
       const expectedResponse = 7;
       Future<int> methodHandler(ServiceCall call, Future<int> request) async {
-        expect(await request, expectedRequest);
+        check(await request).equals(expectedRequest);
         return expectedResponse;
       }
 
@@ -421,7 +423,7 @@ void main() {
       const expectedRequest = 5;
       const expectedResponse = 7;
       Future<int> methodHandler(ServiceCall call, Future<int> request) async {
-        expect(await request, expectedRequest);
+        check(await request).equals(expectedRequest);
         return expectedResponse;
       }
 
@@ -499,7 +501,7 @@ void main() {
       const expectedRequest = 5;
       const expectedResponse = 7;
       Future<int> methodHandler(ServiceCall call, Future<int> request) async {
-        expect(await request, expectedRequest);
+        check(await request).equals(expectedRequest);
         return expectedResponse;
       }
 
@@ -530,7 +532,9 @@ void main() {
           ),
         ]);
 
-        expect(invocationsOrderRecords, equals(['Start', 'Data [7]', 'Done']));
+        check(
+          invocationsOrderRecords,
+        ).deepEquals(['Start', 'Data [7]', 'Done']);
       });
 
       test('multiple serviceInterceptors are invoked', () async {
@@ -561,17 +565,14 @@ void main() {
           ),
         ]);
 
-        expect(
-          invocationsOrderRecords,
-          equals([
-            'Start 1',
-            'Start 2',
-            'Data 2 [7]',
-            'Data 1 [7]',
-            'Done 2',
-            'Done 1',
-          ]),
-        );
+        check(invocationsOrderRecords).deepEquals([
+          'Start 1',
+          'Start 2',
+          'Data 2 [7]',
+          'Data 1 [7]',
+          'Done 2',
+          'Done 1',
+        ]);
       });
     });
 
@@ -617,7 +618,7 @@ void main() {
       ];
 
       Future<int> methodHandler(ServiceCall call, Future<int> request) async {
-        expect(await request, expectedRequest);
+        check(await request).equals(expectedRequest);
         return baseResponse;
       }
 
@@ -629,17 +630,14 @@ void main() {
 
       await harness.fromServer.done;
 
-      expect(
-        invocationsOrderRecords,
-        equals([
-          'Start 1',
-          'Start 2',
-          'Data 2 [7]',
-          'Data 1 [14]',
-          'Done 2',
-          'Done 1',
-        ]),
-      );
+      check(invocationsOrderRecords).deepEquals([
+        'Start 1',
+        'Start 2',
+        'Data 2 [7]',
+        'Data 1 [14]',
+        'Done 2',
+        'Done 1',
+      ]);
     });
   });
 }

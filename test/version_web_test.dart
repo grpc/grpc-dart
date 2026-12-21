@@ -16,12 +16,13 @@
 @TestOn('browser')
 library;
 
+import 'package:checks/checks.dart';
 import 'package:grpc/src/client/user_agent_web.dart';
 import 'package:grpc/src/version.dart';
-import 'package:test/test.dart';
+import 'package:test/scaffolding.dart';
 
 void main() {
   test('defaultUserAgent follows gRPC HTTP/2 spec format on browser', () {
-    expect(defaultUserAgent, 'grpc-dart/$packageVersion');
+    check(defaultUserAgent).equals('grpc-dart/$packageVersion');
   });
 }
