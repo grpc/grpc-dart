@@ -438,7 +438,7 @@ void validateHttpStatusAndContentType(
   }
 
   if (httpStatus == 0) {
-    throw GrpcError.unknown(
+    throw GrpcError.unavailable(
       'HTTP request completed without a status (potential CORS issue)',
       null,
       rawResponse,
